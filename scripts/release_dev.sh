@@ -111,7 +111,6 @@ p='staticfiles/staticfiles.json'; d=json.load(open(p))
 names=os.environ['CH'].split(); n=0
 for k in names:
     if d.get('paths',{}).pop(k, None) is not None: n+=1
-d.get('hash', {}) and [d['hash'].pop(k, None) for k in names]
 json.dump(d, open(p,'w'))
 print(f"  manifest: {n} old entries dropped")
 PY
