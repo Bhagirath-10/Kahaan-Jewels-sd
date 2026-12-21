@@ -9,9 +9,18 @@ set -uo pipefail
 name="$1"; job="$2"; shift 2
 q() { printf '%q ' "$@"; }
 
-if ! ssh -q server 'mkdir -p ~/kj-ops/bin && chmod 700 ~/kj-ops' 2>/dev/null; then
-  echo "::error::${name}: could not log in to the server (check the server settings)."; exit 1
+if ! ssh server 'mkdir -p ~/kj-ops/bin && chmod 700 ~/kj-ops' 2>ssh_err.txt; then
+  # Only a fixed category word is printed, never the SSH text (it can contain the address).
+  why="unknown"
+  grep -qi "timed out" ssh_err.txt && why="connection timed out"
+  grep -qi "refused" ssh_err.txt && why="connection refused"
+  grep -qi "permission denied" ssh_err.txt && why="key not accepted"
+  grep -qi "host key" ssh_err.txt && why="server identity changed"
+  grep -qi "closed\|reset" ssh_err.txt && why="connection closed by server"
+  rm -f ssh_err.txt
+  echo "::error::${name}: could not log in to the server (${why})."; exit 1
 fi
+rm -f ssh_err.txt
 scp -q scripts/private_run.sh "$job" server:kj-ops/bin/ 2>/dev/null || { echo "::error::${name}: could not copy the job to the server."; exit 1; }
 cmd="${PREFIX:-} bash ~/kj-ops/bin/private_run.sh $(q "$name" "$APP_DIR") ~/kj-ops/bin/$(basename "$job") $(q "$@")"
 ssh -q server "$cmd" 2>/dev/null | tail -n 1 | tee status.txt
