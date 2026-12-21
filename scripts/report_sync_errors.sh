@@ -31,7 +31,7 @@ def where(url):
     # Only host + path: query strings, headers and curl options can hold supplier keys.
     import re
     text = str(url or '')
-    m = re.search(r'https?://[^\s"\'\\]+', text)
+    m = re.search(r'https?://[^\s"\'<>]+', text)
     if m:
         u = urlsplit(m.group(0)); return (u.hostname or '') + (u.path or '')
     if text.lower().startswith('curl'):
@@ -98,6 +98,6 @@ echo
 echo "## Run-now / API setup requests today (nginx access log, path + status only)"
 for f in /var/log/nginx/access.log; do
   [ -r "$f" ] || continue
-  grep -E '"POST [^"]*(run-now|/api/|field-mapping|fetch|extract)[^"]*"' "$f" 2>/dev/null | grep -i "sched\|api" | tail -n 40 \
-   | awk '{print $4, $6, $7, $9}' | sed -E 's/\?[^ ]*/?…/g' | cut -c1-200
+  { grep -E '"POST [^"]*(run-now|/api/|field-mapping|fetch|extract)[^"]*"' "$f" 2>/dev/null | grep -i "sched\|api" | tail -n 40 \
+   | awk '{print $4, $6, $7, $9}' | sed -E 's/\?[^ ]*/?…/g' | cut -c1-200; } || true
 done
