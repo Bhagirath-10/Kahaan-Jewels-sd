@@ -1,10 +1,11 @@
-# Read-only check of the server setup. Shows which secrets/variables are filled
-# in (never their values) and whether GitHub can log in to each server and see
-# the app folder, git branch and PM2 apps. Changes nothing on the servers.
+# PRIVACY: this repository and its run logs are public. Jobs print only a
+# one-line OK / FAILED status. The full output is saved on the server and in the
+# private code repository (branch "ops-reports"); see scripts/private_run.sh.
+# Read-only check of the server setup. The public log shows only which settings
+# are filled in (never values) and OK / FAILED; the details are saved privately.
 name: Setup check
 
 on:
-  push:
   workflow_dispatch:
 
 permissions:
@@ -24,81 +25,32 @@ jobs:
     timeout-minutes: 10
     environment: ${{ matrix.env }}
     steps:
-      - name: Which settings are filled in
+      - name: Which settings are filled in (names only)
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_KEY: ${{ secrets.SSH_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
-          APP_DIR: ${{ secrets.APP_DIR }}
-        run: |
-          for n in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS APP_DIR; do
-            if [ -n "${!n}" ]; then echo "SET     $n"; else echo "MISSING $n"; fi
-          done
-          echo "BRANCH=${{ vars.BRANCH }}"
-          echo "PM2_APPS=${{ vars.PM2_APPS }}"
-          echo "HEALTH_HOST=${{ vars.HEALTH_HOST }}"
-          echo "HEALTH_URL=${{ vars.HEALTH_URL }}"
-          echo "BACKUP_DB=${{ vars.BACKUP_DB }}"
-          echo "AUTO_DEPLOY=${{ vars.AUTO_DEPLOY }}"
-          case "$SSH_KEY" in *"BEGIN OPENSSH PRIVATE KEY"*|*"BEGIN RSA PRIVATE KEY"*|*"BEGIN EC PRIVATE KEY"*) echo "SSH_KEY looks like a private key";; "") ;; *) echo "SSH_KEY does NOT look like a private key (copy the whole text incl. BEGIN/END lines)";; esac
-          case "$SSH_KNOWN_HOSTS" in *ssh-*|*ecdsa-*) echo "SSH_KNOWN_HOSTS looks valid";; "") ;; *) echo "SSH_KNOWN_HOSTS does NOT look valid";; esac
-
-      - name: Diagnose the server address (never prints it)
-        env:
-          H: ${{ secrets.SSH_HOST }}
-          PORT: ${{ secrets.SSH_PORT || '22' }}
-        run: |
-          [ -n "$H" ] || exit 0
-          echo "length=${#H}"
-          case "$H" in *@*) echo "PROBLEM: contains '@' (put only the IP; the user goes in SSH_USER)";; esac
-          case "$H" in *http*|*/*) echo "PROBLEM: contains http or '/'";; esac
-          case "$H" in *:*) echo "PROBLEM: contains ':' (put the port in SSH_PORT)";; esac
-          case "$H" in *" "*|*$'\n'*|*$'\r'*|*$'\t'*) echo "PROBLEM: contains spaces or line breaks";; esac
-          if [[ "$H" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "format: IPv4 address"; else echo "format: not a plain IPv4 address (name or other)"; fi
-          if [[ "$H" =~ ^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|127\.) ]]; then echo "PROBLEM: this is a PRIVATE address; use the server's PUBLIC IP"; fi
-          for p in "$PORT" 22 80 443; do
-            if timeout 8 bash -c "</dev/tcp/$H/$p" 2>/dev/null; then echo "port $p: OPEN"; else echo "port $p: no answer"; fi
-          done
-
-      - name: Try to log in (read-only)
-        env:
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_KEY: ${{ secrets.SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
-          PORT: ${{ secrets.SSH_PORT || '22' }}
           APP_DIR: ${{ secrets.APP_DIR }}
           BRANCH: ${{ vars.BRANCH }}
+          PM2_APPS: ${{ vars.PM2_APPS }}
+          HEALTH_URL: ${{ vars.HEALTH_URL }}
+          HEALTH_HOST: ${{ vars.HEALTH_HOST }}
         run: |
-          [ -n "$SSH_HOST" ] && [ -n "$SSH_KEY" ] || { echo "Skipped: host or key missing"; exit 0; }
-          install -m 700 -d ~/.ssh; printf '%s\n' "$SSH_KEY" > ~/.ssh/k; chmod 600 ~/.ssh/k
-          if [ -n "$KNOWN_HOSTS" ]; then printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts; o="-o StrictHostKeyChecking=yes"; else o="-o StrictHostKeyChecking=accept-new"; fi
-          ssh -i ~/.ssh/k -p "$PORT" $o -o BatchMode=yes -o ConnectTimeout=20 "${{ secrets.SSH_USER }}@$SSH_HOST" bash -s -- "$APP_DIR" "$BRANCH" <<'REMOTE' || echo "LOGIN FAILED (see the error above)"
-          echo "LOGIN OK"
-          d="$1"; b="$2"
-          if [ -d "$d" ]; then echo "APP_DIR exists"; else echo "APP_DIR NOT FOUND"; exit 0; fi
-          cd "$d"
-          if git rev-parse --git-dir >/dev/null 2>&1; then
-            echo "git: on branch $(git rev-parse --abbrev-ref HEAD), commit $(git rev-parse --short HEAD)"
-            if git ls-remote --exit-code --heads origin "$b" >/dev/null 2>&1; then echo "git: can reach the code repository, branch '$b' exists"; else echo "git: CANNOT fetch branch '$b' (wrong branch name or no access to the code repository)"; fi
-            n=$(git status --porcelain -uno | wc -l); echo "git: $n edited tracked file(s) on the server"
-            echo "git remote: $(git remote get-url origin | sed -E 's#^(https?://)[^@/]*@#\1#')"
-            echo "git: status letters:"; git status --porcelain -uno | cut -c1-2 | sort | uniq -c | sed 's/^/  /'
-            echo "git: files whose CONTENT differs (ignoring permission-only changes): $(git -c core.fileMode=false diff --name-only | wc -l)"
-            echo "git: top folders with changes:"; git -c core.fileMode=false diff --name-only | cut -d/ -f1-2 | sort | uniq -c | sort -rn | head -12 | sed 's/^/  /'
-            git fetch -q origin master dev 2>/dev/null
-            for r in master dev; do
-              git rev-parse -q --verify "origin/$r" >/dev/null || continue
-              echo "git: files where the server differs from origin/$r: $(git -c core.fileMode=false diff --name-only "origin/$r" | wc -l)"
-            done
-            echo "git: newest file change on server: $(git -c core.fileMode=false diff --name-only | head -300 | xargs -r -d '\n' stat -c '%y' 2>/dev/null | sort | tail -1 | cut -c1-16)"
-          else echo "APP_DIR is not a git checkout"; fi
-          for t in pm2 curl flock mysqldump python3; do command -v $t >/dev/null && echo "tool ok: $t" || echo "tool MISSING: $t"; done
-          command -v pm2 >/dev/null && pm2 jlist 2>/dev/null | python3 -c "import json,sys;print('pm2 apps:', ', '.join(p['name']+'('+p['pm2_env']['status']+')' for p in json.load(sys.stdin)))" 2>/dev/null
-          command -v pm2 >/dev/null && pm2 jlist 2>/dev/null | python3 -c "
-          import json,sys
-          for p in json.load(sys.stdin):
-              e=p['pm2_env']; print('pm2 app', p['name'], 'folder:', e.get('pm_cwd'), '| restarts:', e.get('restart_time'), '| started:', e.get('pm_uptime'))" 2>/dev/null
-          [ -r /var/log/nginx/access.log ] && echo "nginx access log readable" || echo "nginx access log NOT readable by this user"
-          REMOTE
-          rm -f ~/.ssh/k
+          for n in SSH_HOST SSH_USER SSH_KEY APP_DIR BRANCH PM2_APPS HEALTH_URL HEALTH_HOST; do
+            if [ -n "${!n}" ]; then echo "SET     $n"; else echo "MISSING $n"; fi
+          done
+      - uses: actions/checkout@v4
+      - name: Read-only server check (details saved privately)
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          HOST: ${{ secrets.SSH_HOST }}
+          USER_: ${{ secrets.SSH_USER }}
+          PORT: ${{ secrets.SSH_PORT || '22' }}
+          APP_DIR: ${{ secrets.APP_DIR }}
+        run: |
+          [ -n "$HOST" ] && [ -n "$SSH_KEY" ] || { echo "Skipped: settings missing."; exit 0; }
+          bash scripts/ssh_setup.sh
+          bash scripts/run_remote.sh "setup-check-${{ matrix.server }}" scripts/setup_check.sh "$APP_DIR" "${{ vars.BRANCH }}"
+      - if: always()
+        run: rm -f ~/.ssh/id_deploy

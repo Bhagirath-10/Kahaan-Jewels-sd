@@ -1,12 +1,14 @@
-# Deploy Kahaan Jewels.
+# PRIVACY: this repository and its run logs are public. Jobs print only a
+# one-line OK / FAILED status. The full output is saved on the server and in the
+# private code repository (branch "ops-reports"); see scripts/private_run.sh.
 #
 # Rules (see AGENTS.md §3 in the code repository):
-#  * Development server: deploys on demand, and automatically every 10 minutes
-#    when the dev environment variable AUTO_DEPLOY is "true".
+#  * Development server: on demand, and automatically every 10 minutes when the
+#    dev environment variable AUTO_DEPLOY is "true".
 #  * Live server: ONLY on demand, ONLY with the confirmation phrase, and ONLY if
 #    the release is already running on the development server. The database is
-#    backed up before every live deploy. Add "Required reviewers" to the live
-#    environment (SSH_HOST) so GitHub also asks the owner to approve each run.
+#    always backed up first. Add "Required reviewers" to the live environment so
+#    GitHub also asks the owner to approve each run.
 name: Deploy
 
 on:
@@ -43,7 +45,7 @@ jobs:
         run: |
           run=true
           [ "${{ github.event_name }}" = "schedule" ] && [ "${{ vars.AUTO_DEPLOY }}" != "true" ] && run=false
-          [ -n "${{ secrets.SSH_HOST }}" ] || { echo "::notice::dev settings not filled in yet"; run=false; }
+          [ -n "${{ secrets.SSH_HOST }}" ] || { echo "::notice::Development server settings are not filled in yet."; run=false; }
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         if: steps.gate.outputs.run == 'true'
@@ -56,22 +58,16 @@ jobs:
           USER_: ${{ secrets.SSH_USER }}
           PORT: ${{ secrets.SSH_PORT || '22' }}
           APP_DIR: ${{ secrets.APP_DIR }}
-          BRANCH: ${{ vars.BRANCH || 'dev' }}
-          PM2_APPS: ${{ vars.PM2_APPS }}
-          HEALTH_URL: ${{ vars.HEALTH_URL || 'http://127.0.0.1:5005/' }}
-          HEALTH_HOST: ${{ vars.HEALTH_HOST }}
-          BACKUP_DB: ${{ vars.BACKUP_DB || 'true' }}
-          FORCE: ${{ inputs.force || false }}
+          PREFIX: COLLECTSTATIC=${{ vars.COLLECTSTATIC || 'false' }}
         run: |
           bash scripts/ssh_setup.sh
-          ssh server "COLLECTSTATIC='${{ vars.COLLECTSTATIC || 'false' }}' bash -s -- '$APP_DIR' '$BRANCH' '$PM2_APPS' '$HEALTH_URL' '$HEALTH_HOST' '$BACKUP_DB' '$FORCE'" \
-            < scripts/deploy.sh 2>&1 | tee out.txt
-          { echo '### dev'; echo '```'; tail -n 40 out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          bash scripts/run_remote.sh deploy-dev scripts/deploy.sh "$APP_DIR" "${{ vars.BRANCH || 'dev' }}" "${{ vars.PM2_APPS }}" \
+            "${{ vars.HEALTH_URL || 'http://127.0.0.1:5005/' }}" "${{ vars.HEALTH_HOST }}" "${{ vars.BACKUP_DB || 'true' }}" "${{ inputs.force || false }}"
       - if: always()
         run: rm -f ~/.ssh/id_deploy
 
   dev-state:
-    # Read-only: which commit is running on the development server.
+    # Read-only: which commit is running on the development server (not printed).
     if: github.event_name == 'workflow_dispatch' && inputs.target == 'live'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -91,8 +87,9 @@ jobs:
         run: |
           [ -n "$HOST" ] || { echo "::error::Development server settings are missing; live deploys need development first."; exit 1; }
           bash scripts/ssh_setup.sh
-          sha=$(ssh server "git -C '$APP_DIR' rev-parse HEAD")
+          sha=$(ssh -q server "git -C '$APP_DIR' rev-parse HEAD" 2>/dev/null) || { echo "::error::Could not read the development server."; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"; rm -f ~/.ssh/id_deploy
+          echo "Development server state read."
 
   live:
     needs: dev-state
@@ -114,16 +111,11 @@ jobs:
           USER_: ${{ secrets.SSH_USER }}
           PORT: ${{ secrets.SSH_PORT || '22' }}
           APP_DIR: ${{ secrets.APP_DIR }}
-          BRANCH: ${{ vars.BRANCH || 'master' }}
-          PM2_APPS: ${{ vars.PM2_APPS }}
-          HEALTH_URL: ${{ vars.HEALTH_URL || 'http://127.0.0.1:5005/' }}
-          HEALTH_HOST: ${{ vars.HEALTH_HOST }}
-          FORCE: ${{ inputs.force }}
+          PREFIX: COLLECTSTATIC=${{ vars.COLLECTSTATIC || 'false' }}
           DEV_SHA: ${{ needs.dev-state.outputs.sha }}
         run: |
           bash scripts/ssh_setup.sh
-          ssh server "COLLECTSTATIC='${{ vars.COLLECTSTATIC || 'false' }}' bash -s -- '$APP_DIR' '$BRANCH' '$PM2_APPS' '$HEALTH_URL' '$HEALTH_HOST' true '$FORCE' '$DEV_SHA'" \
-            < scripts/deploy.sh 2>&1 | tee out.txt
-          { echo '### live'; echo '```'; tail -n 40 out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          bash scripts/run_remote.sh deploy-live scripts/deploy.sh "$APP_DIR" "${{ vars.BRANCH || 'master' }}" "${{ vars.PM2_APPS }}" \
+            "${{ vars.HEALTH_URL || 'http://127.0.0.1:5005/' }}" "${{ vars.HEALTH_HOST }}" true "${{ inputs.force }}" "$DEV_SHA"
       - if: always()
         run: rm -f ~/.ssh/id_deploy
