@@ -1,0 +1,89 @@
+# Auto-deploy Kahaan Jewels to the development and live servers.
+#
+# Every 10 minutes this checks each server; the server pulls its branch from the
+# private code repository and deploys only when there is a new commit.
+# "Run workflow" (Actions tab) deploys on demand, optionally forced.
+# All server details are GitHub secrets/variables; nothing private is in this repo.
+name: Deploy
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Which server"
+        type: choice
+        options: [dev, live, both]
+        default: dev
+      force:
+        description: "Deploy even if there is no new commit"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [dev, live]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # GitHub environment per server: add "Required reviewers" on "live" in
+    # Settings → Environments if live deploys should wait for a click.
+    environment: ${{ matrix.server }}
+    concurrency:
+      group: deploy-${{ matrix.server }}
+      cancel-in-progress: false
+    steps:
+      - name: Decide whether this server runs
+        id: gate
+        run: |
+          run=false
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            [ "${{ vars.AUTO_DEPLOY }}" = "true" ] && run=true
+          else
+            t="${{ inputs.target }}"; [ "$t" = "both" ] || [ "$t" = "${{ matrix.server }}" ] && run=true
+          fi
+          [ -n "${{ secrets.SSH_HOST }}" ] || { echo "::notice::${{ matrix.server }}: SSH_HOST secret not set yet, skipping"; run=false; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+
+      - name: Set up SSH
+        if: steps.gate.outputs.run == 'true'
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          HOST: ${{ secrets.SSH_HOST }}
+          PORT: ${{ secrets.SSH_PORT || '22' }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          if [ -n "$KNOWN_HOSTS" ]; then printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else echo "::warning::SSH_KNOWN_HOSTS not set; trusting the server key on first sight"; ssh-keyscan -p "$PORT" -H "$HOST" > ~/.ssh/known_hosts 2>/dev/null; fi
+          printf 'Host server\n  HostName %s\n  User %s\n  Port %s\n  IdentityFile ~/.ssh/id_deploy\n  BatchMode yes\n  ConnectTimeout 20\n  ServerAliveInterval 30\n' \
+            "$HOST" "${{ secrets.SSH_USER }}" "$PORT" > ~/.ssh/config
+
+      - name: Deploy
+        if: steps.gate.outputs.run == 'true'
+        env:
+          APP_DIR: ${{ secrets.APP_DIR }}
+          BRANCH: ${{ vars.BRANCH }}
+          PM2_APPS: ${{ vars.PM2_APPS }}
+          HEALTH_URL: ${{ vars.HEALTH_URL || 'http://127.0.0.1:5005/' }}
+          HEALTH_HOST: ${{ vars.HEALTH_HOST }}
+          BACKUP_DB: ${{ vars.BACKUP_DB || 'false' }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          ssh server "COLLECTSTATIC='${{ vars.COLLECTSTATIC || 'false' }}' bash -s -- '$APP_DIR' '$BRANCH' '$PM2_APPS' '$HEALTH_URL' '$HEALTH_HOST' '$BACKUP_DB' '$FORCE'" \
+            < scripts/deploy.sh 2>&1 | tee deploy.out
+          { echo "### ${{ matrix.server }}"; echo '```'; tail -n 40 deploy.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up key
+        if: always()
+        run: rm -f ~/.ssh/id_deploy
