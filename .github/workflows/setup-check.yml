@@ -44,6 +44,23 @@ jobs:
           case "$SSH_KEY" in *"BEGIN OPENSSH PRIVATE KEY"*|*"BEGIN RSA PRIVATE KEY"*|*"BEGIN EC PRIVATE KEY"*) echo "SSH_KEY looks like a private key";; "") ;; *) echo "SSH_KEY does NOT look like a private key (copy the whole text incl. BEGIN/END lines)";; esac
           case "$SSH_KNOWN_HOSTS" in *ssh-*|*ecdsa-*) echo "SSH_KNOWN_HOSTS looks valid";; "") ;; *) echo "SSH_KNOWN_HOSTS does NOT look valid";; esac
 
+      - name: Diagnose the server address (never prints it)
+        env:
+          H: ${{ secrets.SSH_HOST }}
+          PORT: ${{ secrets.SSH_PORT || '22' }}
+        run: |
+          [ -n "$H" ] || exit 0
+          echo "length=${#H}"
+          case "$H" in *@*) echo "PROBLEM: contains '@' (put only the IP; the user goes in SSH_USER)";; esac
+          case "$H" in *http*|*/*) echo "PROBLEM: contains http or '/'";; esac
+          case "$H" in *:*) echo "PROBLEM: contains ':' (put the port in SSH_PORT)";; esac
+          case "$H" in *" "*|*$'\n'*|*$'\r'*|*$'\t'*) echo "PROBLEM: contains spaces or line breaks";; esac
+          if [[ "$H" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "format: IPv4 address"; else echo "format: not a plain IPv4 address (name or other)"; fi
+          if [[ "$H" =~ ^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|127\.) ]]; then echo "PROBLEM: this is a PRIVATE address; use the server's PUBLIC IP"; fi
+          for p in "$PORT" 22 80 443; do
+            if timeout 8 bash -c "</dev/tcp/$H/$p" 2>/dev/null; then echo "port $p: OPEN"; else echo "port $p: no answer"; fi
+          done
+
       - name: Try to log in (read-only)
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
