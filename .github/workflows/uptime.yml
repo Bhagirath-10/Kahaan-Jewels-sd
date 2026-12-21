@@ -1,0 +1,30 @@
+# Checks every 15 minutes that the public sites answer. A failed run makes
+# GitHub e-mail the repository owner. Site addresses are repository variables.
+name: Uptime check
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check sites
+        env:
+          URLS: ${{ vars.UPTIME_URLS }}
+        run: |
+          [ -n "$URLS" ] || { echo "::notice::UPTIME_URLS variable not set yet"; exit 0; }
+          bad=0
+          for u in $URLS; do
+            r=$(curl -s -o /dev/null -L -m 30 -w '%{http_code} %{time_total}' -A "KJ-uptime" "$u" || echo "000 0")
+            code=${r%% *}; t=${r##* }
+            echo "| $u | $code | ${t}s |" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$code" -ge 500 ] || [ "$code" = "000" ]; then echo "::error::$u answered $code"; bad=1; fi
+          done
+          exit $bad
