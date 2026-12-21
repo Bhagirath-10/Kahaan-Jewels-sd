@@ -16,6 +16,7 @@ set -Eeuo pipefail
 TARGET="$1"; LIVE_DIR="$2"; BRANCH="$3"; HEALTH_HOST="${4:-}"; RUN_TEST="${5:-}"
 log() { echo "[$(date -u +%H:%M:%S)] $*"; }
 fail() { log "STOP: $*"; exit 1; }
+trap 'log "STOP: command failed at line $LINENO: $BASH_COMMAND"' ERR
 
 if [ "$TARGET" = "dev" ]; then
   APP_DIR=$(pm2 jlist | python3 -c "
