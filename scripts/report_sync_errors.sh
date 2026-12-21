@@ -74,6 +74,14 @@ shared = [(k, v) for k, v in by_feed.items() if len(set(v)) > 1]
 print()
 print(f"Feeds used by BOTH a natural and a lab-grown schedule: {len(shared)}")
 for (sid, src, feed), types in shared: print(f"- supplier {sid} | {src} | {feed} | {sorted(set(types))}")
+print()
+print("API schedules created/changed in the period, with that supplier's API upload logs (times in server local time):")
+recent = ScheduledUpload.objects.filter(upload_source='api').filter(updated_at__gte=since).select_related('supplier') | ScheduledUpload.objects.filter(upload_source='api', created_at__gte=since).select_related('supplier')
+for s in recent.distinct().order_by('created_at'):
+    cfg = s.source_config or {}
+    print(f"- #{s.id} {getattr(s.supplier,'company_name','?')} | {s.diamond_type} | active={s.is_active} | {s.frequency} | created={s.created_at.astimezone():%m-%d %H:%M:%S} | updated={s.updated_at.astimezone():%m-%d %H:%M:%S} | last run={s.last_run_at.astimezone().strftime('%m-%d %H:%M:%S') if s.last_run_at else None} | feed={where(cfg.get('api_endpoint'))}")
+    for l in BulkUploadLog.objects.filter(supplier=s.supplier, upload_source='api', created_at__gte=since).order_by('created_at')[:20]:
+        print(f"    log {l.created_at.astimezone():%m-%d %H:%M:%S} | {l.diamond_type} | {l.status} | rows={getattr(l,'total_rows',None)} | {msg(l.errors) if l.errors else ''}")
 PYEOF
 echo
 echo "## Scheduler log (last failures)"
@@ -85,4 +93,11 @@ for a in $(pm2 jlist 2>/dev/null | python3 -c "import json,sys;print(' '.join(p[
     echo "failed lines: $(grep -c 'Scheduled upload .* failed' "$f" 2>/dev/null)"
     grep -E 'Scheduled upload .* (failed|SKIPPED|executed successfully)|not notifying again|Failed to send error emails|Scheduled feed: kept' "$f" 2>/dev/null | tail -n 40 | sed -E 's/\?[^ )]*/?…/g; s/(key|token|secret|authorization|pass[a-z]*)([^[:alnum:] ]?[[:space:]]*[=:][[:space:]]*)[^ ]+/\1\2…/Ig' | cut -c1-300
   done
+done
+echo
+echo "## Run-now / API setup requests today (nginx access log, path + status only)"
+for f in /var/log/nginx/access.log; do
+  [ -r "$f" ] || continue
+  grep -E '"POST [^"]*(run-now|/api/|field-mapping|fetch|extract)[^"]*"' "$f" 2>/dev/null | grep -i "sched\|api" | tail -n 40 \
+   | awk '{print $4, $6, $7, $9}' | sed -E 's/\?[^ ]*/?…/g' | cut -c1-200
 done
