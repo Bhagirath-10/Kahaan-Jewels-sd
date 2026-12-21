@@ -63,7 +63,7 @@ HEALTH_URL="http://127.0.0.1:${PORT}/"
 if [ -z "$HEALTH_HOST" ]; then
   # the site name nginx serves for this port
   HEALTH_HOST=$(grep -rlE "127\.0\.0\.1:${PORT}|localhost:${PORT}" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | head -1 \
-    | xargs -r grep -hE '^\s*server_name' | head -1 | awk '{print $2}' | tr -d ';')
+    | xargs -r grep -hE '^\s*server_name' | head -1 | awk '{print $2}' | tr -d ';' || true)
 fi
 log "web apps: $WEB_APPS | scheduler: $SCHED_APPS | health: port $PORT"
 
