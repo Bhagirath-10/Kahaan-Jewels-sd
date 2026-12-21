@@ -1,7 +1,7 @@
-# Daily server health and log summary (and on demand).
-# Prints only counts, page patterns and error types — no IPs, e-mails or raw
-# log lines — because the run logs of a public repository are public.
-# The full report stays on each server in ~/kj-reports/.
+# PRIVACY: this repository and its run logs are public. Jobs print only a
+# one-line OK / FAILED status. The full output is saved on the server and in the
+# private code repository (branch "ops-reports"); see scripts/private_run.sh.
+# Daily server health and log report (and on demand), run at lowest priority.
 name: Server logs report
 
 on:
@@ -31,22 +31,19 @@ jobs:
     environment: ${{ matrix.env }}
     steps:
       - uses: actions/checkout@v4
-      - name: Collect report
+      - name: Collect report (saved privately)
         env:
           SSH_KEY: ${{ secrets.SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           HOST: ${{ secrets.SSH_HOST }}
+          USER_: ${{ secrets.SSH_USER }}
           PORT: ${{ secrets.SSH_PORT || '22' }}
           APP_DIR: ${{ secrets.APP_DIR }}
-          ACCESS_LOG: ${{ vars.NGINX_ACCESS_LOG || '/var/log/nginx/access.log' }}
-          PM2_APPS: ${{ vars.PM2_APPS }}
-          HOURS: ${{ inputs.hours || '24' }}
+          PREFIX: nice -n 19 ionice -c3
         run: |
-          if [ -z "$HOST" ]; then echo "::notice::${{ matrix.server }}: secrets not set yet, skipping"; exit 0; fi
-          install -m 700 -d ~/.ssh; printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy; chmod 600 ~/.ssh/id_deploy
-          if [ -n "$KNOWN_HOSTS" ]; then printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts; else ssh-keyscan -p "$PORT" -H "$HOST" > ~/.ssh/known_hosts 2>/dev/null; fi
-          ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 "${{ secrets.SSH_USER }}@$HOST" \
-            "nice -n 19 ionice -c3 bash -s -- '${{ matrix.server }}' '$APP_DIR' '$ACCESS_LOG' '$PM2_APPS' '$HOURS'" < scripts/log_report.sh > report.md
-          rm -f ~/.ssh/id_deploy
-          cat report.md >> "$GITHUB_STEP_SUMMARY"
-          cat report.md
+          if [ -z "$HOST" ]; then echo "::notice::${{ matrix.server }}: settings not filled in yet, skipping."; exit 0; fi
+          bash scripts/ssh_setup.sh
+          bash scripts/run_remote.sh "logs-${{ matrix.server }}" scripts/log_report.sh "${{ matrix.server }}" "$APP_DIR" \
+            "${{ vars.NGINX_ACCESS_LOG || '/var/log/nginx/access.log' }}" "${{ vars.PM2_APPS }}" "${{ inputs.hours || '24' }}"
+      - if: always()
+        run: rm -f ~/.ssh/id_deploy

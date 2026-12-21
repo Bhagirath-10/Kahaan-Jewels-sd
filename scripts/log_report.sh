@@ -2,10 +2,8 @@
 # Kahaan Jewels — daily server health and log summary.
 #
 # Runs ON the server (sent over SSH by .github/workflows/logs.yml).
-# Prints a SHORT, privacy-safe summary (counts, page patterns, error types).
-# No IP addresses, e-mails, query strings, user names or raw log lines are
-# printed, because this repository and its run logs are public.
-# The full detailed report stays on the server in ~/kj-reports/.
+# Output is kept private (see private_run.sh): saved on the server and in the
+# private code repository, never printed in the public run logs.
 #
 # Usage: log_report.sh LABEL APP_DIR NGINX_ACCESS_LOG PM2_APPS [HOURS]
 set -uo pipefail

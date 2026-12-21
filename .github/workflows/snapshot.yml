@@ -1,3 +1,6 @@
+# PRIVACY: this repository and its run logs are public. Jobs print only a
+# one-line OK / FAILED status. The full output is saved on the server and in the
+# private code repository (branch "ops-reports"); see scripts/private_run.sh.
 # One-time safety snapshot of the LIVE server (backup + save server-only code
 # changes to a branch). Does not change the running site. Manual only, with a
 # confirmation phrase, as required by the production rules.
@@ -11,7 +14,7 @@ on:
         default: ""
       branch:
         description: "Branch name for the saved server changes"
-        default: "server-snapshot-2026-12-21"
+        default: "server-snapshot"
 
 permissions:
   contents: read
@@ -24,7 +27,7 @@ jobs:
     steps:
       - run: '[ "${{ inputs.confirm }}" = "SNAPSHOT LIVE" ] || { echo "::error::Type SNAPSHOT LIVE to confirm."; exit 1; }'
       - uses: actions/checkout@v4
-      - name: Snapshot
+      - name: Snapshot (details saved privately)
         env:
           SSH_KEY: ${{ secrets.SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
@@ -32,9 +35,9 @@ jobs:
           USER_: ${{ secrets.SSH_USER }}
           PORT: ${{ secrets.SSH_PORT || '22' }}
           APP_DIR: ${{ secrets.APP_DIR }}
+          PREFIX: nice -n 19 ionice -c3
         run: |
           bash scripts/ssh_setup.sh
-          ssh server "bash -s -- '$APP_DIR' '${{ inputs.branch }}'" < scripts/snapshot.sh 2>&1 | tee out.txt
-          { echo '```'; cat out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          bash scripts/run_remote.sh snapshot-live scripts/snapshot.sh "$APP_DIR" "${{ inputs.branch }}"
       - if: always()
         run: rm -f ~/.ssh/id_deploy
