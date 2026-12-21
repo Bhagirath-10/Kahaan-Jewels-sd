@@ -72,4 +72,21 @@ print('  modules checked:', len(open('/tmp/kj-mods.txt').read().split()), 'faile
   cd "$DEV"
 }
 git worktree remove --force "$T" 2>/dev/null; rm -rf "$T" /tmp/kj-mods.txt; git worktree prune
+
+echo; echo "## Shared services between dev and live (values compared, never printed)"
+cfg() { (cd "$1" && REDIS_HOST_PROBE=1 "$2" manage.py shell -c "
+from django.conf import settings as s; import hashlib
+h=lambda v: hashlib.sha256(str(v).encode()).hexdigest()[:10]
+c=s.CACHES['default']
+print('cache', c['BACKEND'].split('.')[-1], h(c.get('LOCATION')), 'prefix', c.get('KEY_PREFIX') or (c.get('OPTIONS') or {}).get('KEY_PREFIX'))
+print('broker', h(getattr(s,'CELERY_BROKER_URL','')))
+print('celery_eager', getattr(s,'CELERY_TASK_ALWAYS_EAGER',False))" 2>/dev/null | tail -3); }
+echo "dev:";  cfg "$DEV" "$PYD" | sed 's/^/  /'
+echo "live:"; cfg "$LIVE" "$PYL" | sed 's/^/  /'
+echo "celery / scheduler workers and the folder they run from:"
+pm2 jlist 2>/dev/null | python3 -c "
+import json,sys
+for p in json.load(sys.stdin):
+    e=p['pm2_env']; a=' '.join(map(str,e.get('args') or []))
+    if 'celery' in a or 'celery' in p['name'] or 'scheduler' in p['name'] or 'apscheduler' in a: print('  ', p['name'], '| cwd', e.get('pm_cwd'))"
 echo "PREFLIGHT DONE"
