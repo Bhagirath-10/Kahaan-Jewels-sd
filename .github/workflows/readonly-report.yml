@@ -1,0 +1,54 @@
+# PRIVACY: this repository and its run logs are public. Jobs print only a
+# one-line OK / FAILED status. The full output is saved on the server and in the
+# private code repository (branch "ops-reports"); see scripts/private_run.sh.
+#
+# Read-only investigation reports (database SELECTs and log reading only; they
+# change nothing on the server). Allowed on live at any time by the production rules.
+name: Read-only report
+
+on:
+  workflow_dispatch:
+    inputs:
+      server:
+        description: "Which server"
+        type: choice
+        options: [live, dev]
+        default: live
+      report:
+        description: "Which report"
+        type: choice
+        options: [sync-errors]
+        default: sync-errors
+      days:
+        description: "How many days back"
+        default: "7"
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.server == 'live' && 'SSH_HOST' || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run report (saved privately)
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          HOST: ${{ secrets.SSH_HOST }}
+          USER_: ${{ secrets.SSH_USER }}
+          PORT: ${{ secrets.SSH_PORT || '22' }}
+          APP_DIR: ${{ secrets.APP_DIR }}
+          PREFIX: nice -n 19 ionice -c3
+          DAYS: ${{ inputs.days }}
+        run: |
+          [ -n "$HOST" ] || { echo "::notice::Server settings are not filled in yet."; exit 0; }
+          case "$DAYS" in ''|*[!0-9]*) echo "::error::days must be a number"; exit 1;; esac
+          bash scripts/ssh_setup.sh
+          case "${{ inputs.report }}" in
+            sync-errors) bash scripts/run_remote.sh "report-sync-errors-${{ inputs.server }}" scripts/report_sync_errors.sh "$APP_DIR" "$DAYS" ;;
+          esac
+      - if: always()
+        run: rm -f ~/.ssh/id_deploy
