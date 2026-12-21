@@ -34,24 +34,26 @@ def where(url):
         return '?'
 def msg(errs):
     try:
-        return errs[0]['issues'][0]['message'][:160]
+        m = errs[0]['issues'][0]['message']
     except Exception:
-        return str(errs)[:160]
+        m = str(errs)
+    import re
+    return re.sub(r'\?[^\s)\'"]*', '?…', m)[:160]
 
 errs = BulkUploadLog.objects.filter(status='ERROR', created_at__gte=since).select_related('supplier')
 print(f"Failed upload runs in the last ${DAYS} days: {errs.count()}")
-by_day = Counter(e.created_at.astimezone().strftime('%Y-%m-%d') for e in errs.only('created_at'))
+by_day = Counter(e.created_at.astimezone().strftime('%Y-%m-%d') for e in errs)
 for d in sorted(by_day): print(f"  {d}: {by_day[d]}")
 print()
 print("By supplier / feed / message (each failed run = 1 e-mail to supplier + 1 to admin):")
 groups = Counter()
-for e in errs.only('supplier__company_name', 'diamond_type', 'upload_source', 'file_name', 'errors'):
+for e in errs:
     groups[(getattr(e.supplier, 'company_name', '?'), e.diamond_type, e.upload_source, where(e.file_name), msg(e.errors))] += 1
 for (s, t, src, f, m), n in groups.most_common(60):
     print(f"- {n:4d} x | {s} | {t} | {src} | {f}\n         {m}")
 print()
 print("Messages overall:")
-for m, n in Counter(msg(e.errors) for e in errs.only('errors')).most_common(15):
+for m, n in Counter(msg(e.errors) for e in errs).most_common(15):
     print(f"- {n:4d} x {m}")
 print()
 print("Active schedules:")
@@ -75,6 +77,6 @@ for a in $(pm2 jlist 2>/dev/null | python3 -c "import json,sys;print(' '.join(p[
     [ -r "$f" ] || continue
     echo "### $a ($k)"
     echo "failed lines: $(grep -c 'Scheduled upload .* failed' "$f" 2>/dev/null)"
-    grep -E 'Scheduled upload .* failed|Failed to send error emails' "$f" 2>/dev/null | tail -n 25 | cut -c1-300
+    grep -E 'Scheduled upload .* failed|Failed to send error emails' "$f" 2>/dev/null | tail -n 25 | sed -E 's/\?[^ )]*/?…/g' | cut -c1-300
   done
 done
