@@ -1,0 +1,69 @@
+# Read-only check of the server setup. Shows which secrets/variables are filled
+# in (never their values) and whether GitHub can log in to each server and see
+# the app folder, git branch and PM2 apps. Changes nothing on the servers.
+name: Setup check
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [live, dev]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ matrix.server }}
+    steps:
+      - name: Which settings are filled in
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          APP_DIR: ${{ secrets.APP_DIR }}
+        run: |
+          for n in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS APP_DIR; do
+            if [ -n "${!n}" ]; then echo "SET     $n"; else echo "MISSING $n"; fi
+          done
+          echo "BRANCH=${{ vars.BRANCH }}"
+          echo "PM2_APPS=${{ vars.PM2_APPS }}"
+          echo "HEALTH_HOST=${{ vars.HEALTH_HOST }}"
+          echo "HEALTH_URL=${{ vars.HEALTH_URL }}"
+          echo "BACKUP_DB=${{ vars.BACKUP_DB }}"
+          echo "AUTO_DEPLOY=${{ vars.AUTO_DEPLOY }}"
+          case "$SSH_KEY" in *"BEGIN OPENSSH PRIVATE KEY"*|*"BEGIN RSA PRIVATE KEY"*|*"BEGIN EC PRIVATE KEY"*) echo "SSH_KEY looks like a private key";; "") ;; *) echo "SSH_KEY does NOT look like a private key (copy the whole text incl. BEGIN/END lines)";; esac
+          case "$SSH_KNOWN_HOSTS" in *ssh-*|*ecdsa-*) echo "SSH_KNOWN_HOSTS looks valid";; "") ;; *) echo "SSH_KNOWN_HOSTS does NOT look valid";; esac
+
+      - name: Try to log in (read-only)
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          PORT: ${{ secrets.SSH_PORT || '22' }}
+          APP_DIR: ${{ secrets.APP_DIR }}
+          BRANCH: ${{ vars.BRANCH }}
+        run: |
+          [ -n "$SSH_HOST" ] && [ -n "$SSH_KEY" ] || { echo "Skipped: host or key missing"; exit 0; }
+          install -m 700 -d ~/.ssh; printf '%s\n' "$SSH_KEY" > ~/.ssh/k; chmod 600 ~/.ssh/k
+          if [ -n "$KNOWN_HOSTS" ]; then printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts; o="-o StrictHostKeyChecking=yes"; else o="-o StrictHostKeyChecking=accept-new"; fi
+          ssh -i ~/.ssh/k -p "$PORT" $o -o BatchMode=yes -o ConnectTimeout=20 "${{ secrets.SSH_USER }}@$SSH_HOST" bash -s -- "$APP_DIR" "$BRANCH" <<'REMOTE' || echo "LOGIN FAILED (see the error above)"
+          echo "LOGIN OK"
+          d="$1"; b="$2"
+          if [ -d "$d" ]; then echo "APP_DIR exists"; else echo "APP_DIR NOT FOUND"; exit 0; fi
+          cd "$d"
+          if git rev-parse --git-dir >/dev/null 2>&1; then
+            echo "git: on branch $(git rev-parse --abbrev-ref HEAD), commit $(git rev-parse --short HEAD)"
+            if git ls-remote --exit-code --heads origin "$b" >/dev/null 2>&1; then echo "git: can reach the code repository, branch '$b' exists"; else echo "git: CANNOT fetch branch '$b' (wrong branch name or no access to the code repository)"; fi
+            n=$(git status --porcelain -uno | wc -l); echo "git: $n edited tracked file(s) on the server"
+          else echo "APP_DIR is not a git checkout"; fi
+          for t in pm2 curl flock mysqldump python3; do command -v $t >/dev/null && echo "tool ok: $t" || echo "tool MISSING: $t"; done
+          command -v pm2 >/dev/null && pm2 jlist 2>/dev/null | python3 -c "import json,sys;print('pm2 apps:', ', '.join(p['name']+'('+p['pm2_env']['status']+')' for p in json.load(sys.stdin)))" 2>/dev/null
+          [ -r /var/log/nginx/access.log ] && echo "nginx access log readable" || echo "nginx access log NOT readable by this user"
+          REMOTE
+          rm -f ~/.ssh/k
