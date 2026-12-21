@@ -1,0 +1,61 @@
+# PRIVACY: this repository and its run logs are public. Jobs print only a
+# one-line OK / FAILED status. The full output is saved on the server and in the
+# private code repository (branch "ops-reports"); see scripts/private_run.sh.
+#
+# Hotfix: applies ONE small fix commit on top of exactly what a server runs now,
+# without pulling anything else. Development first; live only by hand with the
+# confirmation phrase (production rules, AGENTS.md §3). Live: database backup first,
+# automatic rollback if the site is not healthy.
+name: Hotfix deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Which server"
+        type: choice
+        options: [dev, live]
+        default: dev
+      branch:
+        description: "Hotfix branch in the code repository"
+        required: true
+      confirm:
+        description: "For live only: type DEPLOY LIVE"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency: { group: hotfix, cancel-in-progress: false }
+
+jobs:
+  hotfix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: SSH_HOST
+    steps:
+      - name: Checks
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          case "$BRANCH" in hotfix/*) ;; *) echo "::error::Only hotfix/... branches."; exit 1;; esac
+          case "$BRANCH" in *[!A-Za-z0-9._/-]*) echo "::error::Invalid branch name."; exit 1;; esac
+          if [ "${{ inputs.target }}" = "live" ] && [ "${{ inputs.confirm }}" != "DEPLOY LIVE" ]; then
+            echo "::error::Live hotfix refused: type DEPLOY LIVE in the confirm box."; exit 1; fi
+      - uses: actions/checkout@v4
+      - name: Apply hotfix (details saved privately)
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          HOST: ${{ secrets.SSH_HOST }}
+          USER_: ${{ secrets.SSH_USER }}
+          PORT: ${{ secrets.SSH_PORT || '22' }}
+          APP_DIR: ${{ secrets.APP_DIR }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          bash scripts/ssh_setup.sh
+          test_file=""; host="${{ vars.HEALTH_HOST }}"
+          [ "${{ inputs.target }}" = "dev" ] && { test_file="qa_tools/tests/d20261221_sync_mail.py"; host=""; }
+          bash scripts/run_remote.sh "hotfix-${{ inputs.target }}" scripts/hotfix_deploy.sh "${{ inputs.target }}" "$APP_DIR" "$BRANCH" "$host" "$test_file"
+      - if: always()
+        run: rm -f ~/.ssh/id_deploy
