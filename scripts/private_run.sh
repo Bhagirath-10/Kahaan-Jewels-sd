@@ -43,8 +43,10 @@ if [ -n "$remote" ]; then
     if git fetch -q --depth 1 origin ops-reports 2>/dev/null; then
       git checkout -q -B ops-reports FETCH_HEAD
     else
-      git checkout -q --orphan ops-reports 2>/dev/null || git checkout -q ops-reports
-      git rm -rq --cached . 2>/dev/null || true
+      # The branch is missing on GitHub: start it fresh (never re-push old local history).
+      git checkout -q --orphan "ops-new-$$" && git branch -D ops-reports >/dev/null 2>&1
+      git branch -m ops-reports
+      git rm -rq --cached . 2>/dev/null || true; rm -rf reports
       printf '# Server operation reports\n\nFull output of deploys, log reports and checks, saved by the server automation.\nPrivate: never copy these into the public automation repository.\n' > README.md
       git add README.md
     fi

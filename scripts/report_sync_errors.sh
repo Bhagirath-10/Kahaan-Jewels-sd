@@ -28,17 +28,23 @@ from apps.bulkupload.models import BulkUploadLog, ScheduledUpload
 
 since = timezone.now() - timedelta(days=${DAYS})
 def where(url):
-    try:
-        u = urlsplit(str(url)); return (u.hostname or str(url)[:40]) + (u.path or '')
-    except Exception:
-        return '?'
+    # Only host + path: query strings, headers and curl options can hold supplier keys.
+    import re
+    text = str(url or '')
+    m = re.search(r'https?://[^\s"\'\\]+', text)
+    if m:
+        u = urlsplit(m.group(0)); return (u.hostname or '') + (u.path or '')
+    if text.lower().startswith('curl'):
+        return '(curl command)'
+    return re.sub(r'(?i)(key|token|secret|pass\w*)[=:]\s*\S+', r'\1=…', text)[:60]
 def msg(errs):
     try:
         m = errs[0]['issues'][0]['message']
     except Exception:
         m = str(errs)
     import re
-    return re.sub(r'\?[^\s)\'"]*', '?…', str(m))[:160]
+    m = re.sub(r'\?[^\s)\'"]*', '?…', str(m))
+    return re.sub(r'(?i)(key|token|secret|authorization|pass\w*)(["\']?\s*[=:]\s*)\S+', r'\1\2…', m)[:160]
 
 errs = BulkUploadLog.objects.filter(status='ERROR', created_at__gte=since).select_related('supplier')
 print(f"Failed upload runs in the last ${DAYS} days: {errs.count()}")
@@ -77,6 +83,6 @@ for a in $(pm2 jlist 2>/dev/null | python3 -c "import json,sys;print(' '.join(p[
     [ -r "$f" ] || continue
     echo "### $a ($k)"
     echo "failed lines: $(grep -c 'Scheduled upload .* failed' "$f" 2>/dev/null)"
-    grep -E 'Scheduled upload .* failed|Failed to send error emails' "$f" 2>/dev/null | tail -n 25 | sed -E 's/\?[^ )]*/?…/g' | cut -c1-300
+    grep -E 'Scheduled upload .* failed|Failed to send error emails' "$f" 2>/dev/null | tail -n 25 | sed -E 's/\?[^ )]*/?…/g; s/(key|token|secret|authorization|pass[a-z]*)(["''']?[[:space:]]*[=:][[:space:]]*)[^ ]+/\1\2…/Ig' | cut -c1-300
   done
 done
