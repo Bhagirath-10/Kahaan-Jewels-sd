@@ -109,5 +109,5 @@ from apps.monitoring.models import ErrorGroup
 from django.utils import timezone; from datetime import timedelta
 qs=ErrorGroup.objects.filter(last_seen__gte=timezone.now()-timedelta(hours=6))
 print('error monitor, last 6 hours:', qs.count(), 'groups')
-for g in qs.order_by('-count')[:15]: print('  ', g.count, getattr(g,'kind',''), getattr(g,'status_code',''), str(getattr(g,'path',''))[:80], str(getattr(g,'message',''))[:100])" 2>&1 | tail -16)
+for g in qs.order_by('-count')[:15]: print('  ', g.count, getattr(g,'kind',''), getattr(g,'status_code',''), g.route[:70], g.title[:90], g.location[:60])" 2>&1 | tail -16)
 echo "PREFLIGHT DONE"
