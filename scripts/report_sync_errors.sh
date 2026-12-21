@@ -38,7 +38,7 @@ def msg(errs):
     except Exception:
         m = str(errs)
     import re
-    return re.sub(r'\?[^\s)\'"]*', '?…', m)[:160]
+    return re.sub(r'\?[^\s)\'"]*', '?…', str(m))[:160]
 
 errs = BulkUploadLog.objects.filter(status='ERROR', created_at__gte=since).select_related('supplier')
 print(f"Failed upload runs in the last ${DAYS} days: {errs.count()}")
