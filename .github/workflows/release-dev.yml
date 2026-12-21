@@ -1,0 +1,47 @@
+# PRIVACY: this repository and its run logs are public. Jobs print only a
+# one-line OK / FAILED status. The full output is saved on the server and in the
+# private code repository (branch "ops-reports"); see scripts/private_run.sh.
+#
+# Releases the code repository's "dev" branch to the DEVELOPMENT server only.
+# It never touches the live site, its database or shared Python packages.
+name: Release to development
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch to release (development server only)"
+        default: dev
+
+permissions:
+  contents: read
+
+concurrency: { group: hotfix, cancel-in-progress: false }
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: SSH_HOST
+    steps:
+      - name: Checks
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          case "$BRANCH" in dev|kj-daily/*|hotfix/dev-*) ;; *) echo "::error::Only the dev branch (or a kj-daily/ branch) goes to development."; exit 1;; esac
+          case "$BRANCH" in *[!A-Za-z0-9._/-]*) echo "::error::Invalid branch name."; exit 1;; esac
+      - uses: actions/checkout@v4
+      - name: Release (details saved privately)
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          HOST: ${{ secrets.SSH_HOST }}
+          USER_: ${{ secrets.SSH_USER }}
+          PORT: ${{ secrets.SSH_PORT || '22' }}
+          APP_DIR: ${{ secrets.APP_DIR }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          bash scripts/ssh_setup.sh
+          bash scripts/run_remote.sh "release-dev" scripts/release_dev.sh "$BRANCH"
+      - if: always()
+        run: rm -f ~/.ssh/id_deploy

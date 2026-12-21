@@ -45,7 +45,7 @@ log "files in the hotfix:"; echo "$CHANGED" | sed 's/^/  /'
 # (a temporary index holding BASE, so files that are untracked here but part of BASE are compared too)
 TMPIDX=$(mktemp); trap 'rm -f "$TMPIDX"' EXIT
 GIT_INDEX_FILE="$TMPIDX" git read-tree "$BASE"
-DIFF=$(GIT_INDEX_FILE="$TMPIDX" G diff --name-only -- . ':(exclude).env' ':(exclude).env.example' | grep -v '__pycache__/' || true)
+DIFF=$(GIT_INDEX_FILE="$TMPIDX" G diff --name-only -- . ':(exclude).env' ':(exclude).env.example' ':(exclude)staticfiles' | grep -v '__pycache__/' || true)
 [ -z "$DIFF" ] || { echo "$DIFF" | head -20; fail "the folder differs from the hotfix base in $(echo "$DIFF" | wc -l) file(s); nothing changed"; }
 log "folder matches the hotfix base"
 
