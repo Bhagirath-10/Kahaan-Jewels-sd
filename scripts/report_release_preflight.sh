@@ -89,4 +89,25 @@ import json,sys
 for p in json.load(sys.stdin):
     e=p['pm2_env']; a=' '.join(map(str,e.get('args') or []))
     if 'celery' in a or 'celery' in p['name'] or 'scheduler' in p['name'] or 'apscheduler' in a: print('  ', p['name'], '| cwd', e.get('pm_cwd'))"
+
+echo; echo "## Development site errors since the last release"
+DEVAPP=$(pm2 jlist 2>/dev/null | python3 -c "
+import json,sys
+print(next((p['name'] for p in json.load(sys.stdin) if p['name'].endswith('-dev')),''))")
+ERRLOG=$(pm2 jlist 2>/dev/null | python3 -c "
+import json,sys
+print(next((p['pm2_env'].get('pm_err_log_path','') for p in json.load(sys.stdin) if p['name'].endswith('-dev')),''))")
+SINCE=$(cd "$DEV" && git log -1 --format=%cI HEAD)
+echo "app $DEVAPP | restarts $(pm2 jlist | python3 -c "import json,sys; print(next((p['pm2_env'].get('restart_time') for p in json.load(sys.stdin) if p['name'].endswith('-dev')),''))")"
+if [ -f "$ERRLOG" ]; then
+  echo "last 3000 lines of the error log: Traceback $(tail -n 3000 "$ERRLOG" | grep -c Traceback), ERROR $(tail -n 3000 "$ERRLOG" | grep -c ' ERROR ')"
+  echo "most frequent error lines (last 3000 lines, numbers/ids masked):"
+  tail -n 3000 "$ERRLOG" | grep -E "Error|ERROR|Exception" | sed -E 's/[0-9]{3,}/N/g; s/(key|token|password|secret)=[^ &]+/\1=***/Ig' | cut -c1-200 | sort | uniq -c | sort -rn | head -15
+fi
+(cd "$DEV" && "$PYD" manage.py shell -c "
+from apps.monitoring.models import ErrorGroup
+from django.utils import timezone; from datetime import timedelta
+qs=ErrorGroup.objects.filter(last_seen__gte=timezone.now()-timedelta(hours=6))
+print('error monitor, last 6 hours:', qs.count(), 'groups')
+for g in qs.order_by('-count')[:15]: print('  ', g.count, getattr(g,'kind',''), getattr(g,'status_code',''), str(getattr(g,'path',''))[:80], str(getattr(g,'message',''))[:100])" 2>&1 | tail -16)
 echo "PREFLIGHT DONE"
