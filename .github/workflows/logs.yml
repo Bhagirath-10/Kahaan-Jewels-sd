@@ -46,7 +46,7 @@ jobs:
           install -m 700 -d ~/.ssh; printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy; chmod 600 ~/.ssh/id_deploy
           if [ -n "$KNOWN_HOSTS" ]; then printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts; else ssh-keyscan -p "$PORT" -H "$HOST" > ~/.ssh/known_hosts 2>/dev/null; fi
           ssh -i ~/.ssh/id_deploy -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 "${{ secrets.SSH_USER }}@$HOST" \
-            "bash -s -- '${{ matrix.server }}' '$APP_DIR' '$ACCESS_LOG' '$PM2_APPS' '$HOURS'" < scripts/log_report.sh > report.md
+            "nice -n 19 ionice -c3 bash -s -- '${{ matrix.server }}' '$APP_DIR' '$ACCESS_LOG' '$PM2_APPS' '$HOURS'" < scripts/log_report.sh > report.md
           rm -f ~/.ssh/id_deploy
           cat report.md >> "$GITHUB_STEP_SUMMARY"
           cat report.md

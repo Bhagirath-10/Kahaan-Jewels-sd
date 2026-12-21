@@ -95,6 +95,10 @@ jobs:
           else echo "APP_DIR is not a git checkout"; fi
           for t in pm2 curl flock mysqldump python3; do command -v $t >/dev/null && echo "tool ok: $t" || echo "tool MISSING: $t"; done
           command -v pm2 >/dev/null && pm2 jlist 2>/dev/null | python3 -c "import json,sys;print('pm2 apps:', ', '.join(p['name']+'('+p['pm2_env']['status']+')' for p in json.load(sys.stdin)))" 2>/dev/null
+          command -v pm2 >/dev/null && pm2 jlist 2>/dev/null | python3 -c "
+          import json,sys
+          for p in json.load(sys.stdin):
+              e=p['pm2_env']; print('pm2 app', p['name'], 'folder:', e.get('pm_cwd'), '| restarts:', e.get('restart_time'), '| started:', e.get('pm_uptime'))" 2>/dev/null
           [ -r /var/log/nginx/access.log ] && echo "nginx access log readable" || echo "nginx access log NOT readable by this user"
           REMOTE
           rm -f ~/.ssh/k

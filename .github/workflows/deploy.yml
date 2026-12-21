@@ -1,9 +1,12 @@
-# Auto-deploy Kahaan Jewels to the development and live servers.
+# Deploy Kahaan Jewels.
 #
-# Every 10 minutes this checks each server; the server pulls its branch from the
-# private code repository and deploys only when there is a new commit.
-# "Run workflow" (Actions tab) deploys on demand, optionally forced.
-# All server details are GitHub secrets/variables; nothing private is in this repo.
+# Rules (see AGENTS.md §3 in the code repository):
+#  * Development server: deploys on demand, and automatically every 10 minutes
+#    when the dev environment variable AUTO_DEPLOY is "true".
+#  * Live server: ONLY on demand, ONLY with the confirmation phrase, and ONLY if
+#    the release is already running on the development server. The database is
+#    backed up before every live deploy. Add "Required reviewers" to the live
+#    environment (SSH_HOST) so GitHub also asks the owner to approve each run.
 name: Deploy
 
 on:
@@ -14,8 +17,11 @@ on:
       target:
         description: "Which server"
         type: choice
-        options: [dev, live, both]
+        options: [dev, live]
         default: dev
+      confirm:
+        description: "For live only: type DEPLOY LIVE"
+        default: ""
       force:
         description: "Deploy even if there is no new commit"
         type: boolean
@@ -25,69 +31,99 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - server: dev
-            env: dev
-          - server: live
-            env: SSH_HOST
+  dev:
+    if: github.event_name == 'schedule' || inputs.target == 'dev'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # GitHub environment per server: add "Required reviewers" on "live" in
-    # Settings → Environments if live deploys should wait for a click.
-    environment: ${{ matrix.env }}
-    concurrency:
-      group: deploy-${{ matrix.server }}
-      cancel-in-progress: false
+    environment: dev
+    concurrency: { group: deploy-dev, cancel-in-progress: false }
     steps:
-      - name: Decide whether this server runs
+      - name: Decide
         id: gate
         run: |
-          run=false
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            [ "${{ vars.AUTO_DEPLOY }}" = "true" ] && run=true
-          else
-            t="${{ inputs.target }}"; [ "$t" = "both" ] || [ "$t" = "${{ matrix.server }}" ] && run=true
-          fi
-          [ -n "${{ secrets.SSH_HOST }}" ] || { echo "::notice::${{ matrix.server }}: SSH_HOST secret not set yet, skipping"; run=false; }
+          run=true
+          [ "${{ github.event_name }}" = "schedule" ] && [ "${{ vars.AUTO_DEPLOY }}" != "true" ] && run=false
+          [ -n "${{ secrets.SSH_HOST }}" ] || { echo "::notice::dev settings not filled in yet"; run=false; }
           echo "run=$run" >> "$GITHUB_OUTPUT"
-
       - uses: actions/checkout@v4
         if: steps.gate.outputs.run == 'true'
-
-      - name: Set up SSH
+      - name: Deploy to development
         if: steps.gate.outputs.run == 'true'
         env:
           SSH_KEY: ${{ secrets.SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           HOST: ${{ secrets.SSH_HOST }}
+          USER_: ${{ secrets.SSH_USER }}
           PORT: ${{ secrets.SSH_PORT || '22' }}
-        run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
-          if [ -n "$KNOWN_HOSTS" ]; then printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          else echo "::warning::SSH_KNOWN_HOSTS not set; trusting the server key on first sight"; ssh-keyscan -p "$PORT" -H "$HOST" > ~/.ssh/known_hosts 2>/dev/null; fi
-          printf 'Host server\n  HostName %s\n  User %s\n  Port %s\n  IdentityFile ~/.ssh/id_deploy\n  BatchMode yes\n  ConnectTimeout 20\n  ServerAliveInterval 30\n' \
-            "$HOST" "${{ secrets.SSH_USER }}" "$PORT" > ~/.ssh/config
-
-      - name: Deploy
-        if: steps.gate.outputs.run == 'true'
-        env:
           APP_DIR: ${{ secrets.APP_DIR }}
-          BRANCH: ${{ vars.BRANCH }}
+          BRANCH: ${{ vars.BRANCH || 'dev' }}
           PM2_APPS: ${{ vars.PM2_APPS }}
           HEALTH_URL: ${{ vars.HEALTH_URL || 'http://127.0.0.1:5005/' }}
           HEALTH_HOST: ${{ vars.HEALTH_HOST }}
-          BACKUP_DB: ${{ vars.BACKUP_DB || 'false' }}
+          BACKUP_DB: ${{ vars.BACKUP_DB || 'true' }}
           FORCE: ${{ inputs.force || false }}
         run: |
+          bash scripts/ssh_setup.sh
           ssh server "COLLECTSTATIC='${{ vars.COLLECTSTATIC || 'false' }}' bash -s -- '$APP_DIR' '$BRANCH' '$PM2_APPS' '$HEALTH_URL' '$HEALTH_HOST' '$BACKUP_DB' '$FORCE'" \
-            < scripts/deploy.sh 2>&1 | tee deploy.out
-          { echo "### ${{ matrix.server }}"; echo '```'; tail -n 40 deploy.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            < scripts/deploy.sh 2>&1 | tee out.txt
+          { echo '### dev'; echo '```'; tail -n 40 out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        run: rm -f ~/.ssh/id_deploy
 
-      - name: Clean up key
-        if: always()
+  dev-state:
+    # Read-only: which commit is running on the development server.
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'live'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: dev
+    outputs:
+      sha: ${{ steps.s.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: s
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          HOST: ${{ secrets.SSH_HOST }}
+          USER_: ${{ secrets.SSH_USER }}
+          PORT: ${{ secrets.SSH_PORT || '22' }}
+          APP_DIR: ${{ secrets.APP_DIR }}
+        run: |
+          [ -n "$HOST" ] || { echo "::error::Development server settings are missing; live deploys need development first."; exit 1; }
+          bash scripts/ssh_setup.sh
+          sha=$(ssh server "git -C '$APP_DIR' rev-parse HEAD")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"; rm -f ~/.ssh/id_deploy
+
+  live:
+    needs: dev-state
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'live'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: SSH_HOST
+    concurrency: { group: deploy-live, cancel-in-progress: false }
+    steps:
+      - name: Confirmation phrase
+        run: |
+          [ "${{ inputs.confirm }}" = "DEPLOY LIVE" ] || { echo "::error::Live deploy refused: type DEPLOY LIVE in the confirm box."; exit 1; }
+      - uses: actions/checkout@v4
+      - name: Deploy to live
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          HOST: ${{ secrets.SSH_HOST }}
+          USER_: ${{ secrets.SSH_USER }}
+          PORT: ${{ secrets.SSH_PORT || '22' }}
+          APP_DIR: ${{ secrets.APP_DIR }}
+          BRANCH: ${{ vars.BRANCH || 'master' }}
+          PM2_APPS: ${{ vars.PM2_APPS }}
+          HEALTH_URL: ${{ vars.HEALTH_URL || 'http://127.0.0.1:5005/' }}
+          HEALTH_HOST: ${{ vars.HEALTH_HOST }}
+          FORCE: ${{ inputs.force }}
+          DEV_SHA: ${{ needs.dev-state.outputs.sha }}
+        run: |
+          bash scripts/ssh_setup.sh
+          ssh server "COLLECTSTATIC='${{ vars.COLLECTSTATIC || 'false' }}' bash -s -- '$APP_DIR' '$BRANCH' '$PM2_APPS' '$HEALTH_URL' '$HEALTH_HOST' true '$FORCE' '$DEV_SHA'" \
+            < scripts/deploy.sh 2>&1 | tee out.txt
+          { echo '### live'; echo '```'; tail -n 40 out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
         run: rm -f ~/.ssh/id_deploy

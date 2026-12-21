@@ -10,9 +10,20 @@ types — never IP addresses, e-mails, user names or raw log lines.
 
 | Workflow | When | What it does |
 |---|---|---|
-| **Deploy** | every 10 min (when `AUTO_DEPLOY` = `true`) and on demand | Each server pulls its branch from the private code repository. If there is a new commit: database backup (live, when the release has database changes) → update code → install packages if `req.txt` changed → system check → database update (`migrate`) → reload the PM2 apps → health check. If the site does not come back healthy, it returns to the previous version automatically. |
+| **Deploy** | dev: every 10 min (when `AUTO_DEPLOY` = `true`) and on demand · live: by hand only | Each server pulls its branch from the private code repository. If there is a new commit: database backup (live, when the release has database changes) → update code → install packages if `req.txt` changed → system check → database update (`migrate`) → reload the PM2 apps → health check. If the site does not come back healthy, it returns to the previous version automatically. |
 | **Server logs report** | daily 07:00 IST and on demand | Requests, 5xx/4xx counts, pages with errors, most common 404s, slowest pages, error types, PM2 status/restarts, disk, memory, last deploy. Full detail stays on the server in `~/kj-reports/`. |
 | **Uptime check** | every 15 min | Opens the public sites; a failure e-mails the repository owner. |
+| **Live server snapshot** | by hand only (`SNAPSHOT LIVE`) | One-time code + database backup and saves code that exists only on the server to a branch. Does not change the running site. |
+| **Setup check** | on demand | Read-only: which settings are filled in, login, folders, git state, PM2 apps. |
+
+## Production rules (enforced by the workflows)
+- **Live server is read-only by default.** Health checks, log reports and the setup check only read.
+- **Every change to live needs the owner's approval for that action:** the live deploy runs only by hand,
+  only with the phrase `DEPLOY LIVE`, and only if the release is already running on the development server
+  ("development first"). Add **Required reviewers** (yourself) to the `SSH_HOST` environment so GitHub also
+  asks you to approve every live run.
+- **Database backup before every live deploy**; heavy work (backups, reports) runs at the lowest CPU/disk priority.
+- The full rules are in `AGENTS.md` §3 of the code repository.
 
 ## Safety rules built in
 - Fast-forward only: the server never rewrites history.
