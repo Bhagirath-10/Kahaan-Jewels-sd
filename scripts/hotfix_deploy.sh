@@ -32,8 +32,11 @@ G() { git -c core.fileMode=false "$@"; }
 
 G fetch -q origin "$BRANCH" || fail "cannot fetch $BRANCH"
 NEXT=$(git rev-parse FETCH_HEAD)
-BASE=$(git rev-parse "$NEXT^")
 PREV=$(git rev-parse HEAD)
+# The base is the commit the folder runs now when the hotfix branch builds on it (one or more
+# hotfix commits on top); otherwise the hotfix's parent, which the files must then match.
+if [ "$PREV" != "$NEXT" ] && git merge-base --is-ancestor "$PREV" "$NEXT"; then BASE="$PREV"; else BASE=$(git rev-parse "$NEXT^"); fi
+[ "$PREV" != "$NEXT" ] || fail "the folder already runs this hotfix; nothing to do"
 CHANGED=$(git diff --name-only "$BASE" "$NEXT")
 log "folder runs ${PREV:0:8}; hotfix ${NEXT:0:8} on top of ${BASE:0:8}"
 log "files in the hotfix:"; echo "$CHANGED" | sed 's/^/  /'
