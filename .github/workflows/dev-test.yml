@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       test:
-        description: "Test file, e.g. qa_tools/tests/d20261221_friendly_errors.py"
+        description: "Test file (qa_tools/tests/....py) or ALL"
         required: true
 
 permissions:
@@ -18,14 +18,14 @@ concurrency: { group: hotfix, cancel-in-progress: false }
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 240
     environment: SSH_HOST
     steps:
       - name: Checks
         env:
           TEST: ${{ inputs.test }}
         run: |
-          case "$TEST" in qa_tools/tests/*.py) ;; *) echo "::error::Only qa_tools/tests/*.py files."; exit 1;; esac
+          case "$TEST" in ALL|qa_tools/tests/*.py) ;; *) echo "::error::Only qa_tools/tests/*.py files or ALL."; exit 1;; esac
           case "$TEST" in *[!A-Za-z0-9._/-]*|*..*) echo "::error::Invalid file name."; exit 1;; esac
       - uses: actions/checkout@v4
       - name: Run on development (details saved privately)
