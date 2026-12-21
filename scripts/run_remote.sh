@@ -9,7 +9,12 @@ set -uo pipefail
 name="$1"; job="$2"; shift 2
 q() { printf '%q ' "$@"; }
 
-if ! ssh server 'mkdir -p ~/kj-ops/bin && chmod 700 ~/kj-ops' 2>ssh_err.txt; then
+ok=no
+for try in 1 2 3 4; do
+  if ssh -o ConnectTimeout=25 server 'mkdir -p ~/kj-ops/bin && chmod 700 ~/kj-ops' 2>ssh_err.txt; then ok=yes; break; fi
+  sleep $((try * 30))
+done
+if [ "$ok" != yes ]; then
   # Only a fixed category word is printed, never the SSH text (it can contain the address).
   why="unknown"
   grep -qi "timed out" ssh_err.txt && why="connection timed out"
