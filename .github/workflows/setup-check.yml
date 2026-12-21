@@ -15,10 +15,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        server: [live, dev]
+        include:
+          - server: live
+            env: SSH_HOST
+          - server: dev
+            env: dev
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: ${{ matrix.server }}
+    environment: ${{ matrix.env }}
     steps:
       - name: Which settings are filled in
         env:

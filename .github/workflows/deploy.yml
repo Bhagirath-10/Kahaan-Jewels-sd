@@ -29,12 +29,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        server: [dev, live]
+        include:
+          - server: dev
+            env: dev
+          - server: live
+            env: SSH_HOST
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # GitHub environment per server: add "Required reviewers" on "live" in
     # Settings → Environments if live deploys should wait for a click.
-    environment: ${{ matrix.server }}
+    environment: ${{ matrix.env }}
     concurrency:
       group: deploy-${{ matrix.server }}
       cancel-in-progress: false

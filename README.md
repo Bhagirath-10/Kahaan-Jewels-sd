@@ -31,7 +31,8 @@ types — never IP addresses, e-mails, user names or raw log lines.
 4. Optional, for "slowest pages": add `$request_time` as the **last** field of the nginx `log_format`.
 5. Run `ssh-keyscan -H <server>` from your computer and keep the output for `SSH_KNOWN_HOSTS`.
 
-### 2. In GitHub: Settings → Environments → create `dev` and `live`
+### 2. In GitHub: Settings → Environments
+The live server's settings are in the environment named **`SSH_HOST`**; the development server's in **`dev`**.
 Add these to **each** environment:
 
 | Kind | Name | Example / meaning |

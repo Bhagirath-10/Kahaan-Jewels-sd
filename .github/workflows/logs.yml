@@ -21,10 +21,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        server: [dev, live]
+        include:
+          - server: dev
+            env: dev
+          - server: live
+            env: SSH_HOST
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: ${{ matrix.server }}
+    environment: ${{ matrix.env }}
     steps:
       - uses: actions/checkout@v4
       - name: Collect report
