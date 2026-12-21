@@ -83,6 +83,8 @@ print('broker', h(getattr(s,'CELERY_BROKER_URL','')))
 print('celery_eager', getattr(s,'CELERY_TASK_ALWAYS_EAGER',False))" 2>/dev/null | tail -3); }
 echo "dev:";  cfg "$DEV" "$PYD" | sed 's/^/  /'
 echo "live:"; cfg "$LIVE" "$PYL" | sed 's/^/  /'
+echo "DJANGO_ENVIRONMENT dev: $(grep -E '^DJANGO_ENVIRONMENT=' "$DEV/.env" | cut -d= -f2- | tr -d "\"' ")  live: $(grep -E '^DJANGO_ENVIRONMENT=' "$LIVE/.env" | cut -d= -f2- | tr -d "\"' ")"
+echo "redis/celery/cache keys present in .env (names only) dev: $(grep -oE '^(REDIS_[A-Z_]+|CELERY_[A-Z_]+|CACHE_[A-Z_]+)' "$DEV/.env" | tr '\n' ' ') live: $(grep -oE '^(REDIS_[A-Z_]+|CELERY_[A-Z_]+|CACHE_[A-Z_]+)' "$LIVE/.env" | tr '\n' ' ')"
 echo "celery / scheduler workers and the folder they run from:"
 pm2 jlist 2>/dev/null | python3 -c "
 import json,sys
@@ -109,5 +111,5 @@ from apps.monitoring.models import ErrorGroup
 from django.utils import timezone; from datetime import timedelta
 qs=ErrorGroup.objects.filter(last_seen__gte=timezone.now()-timedelta(hours=6))
 print('error monitor, last 6 hours:', qs.count(), 'groups')
-for g in qs.order_by('-count')[:15]: print('  ', g.count, getattr(g,'kind',''), getattr(g,'status_code',''), g.route[:70], g.title[:90], g.location[:60])" 2>&1 | tail -16)
+for g in qs.order_by('-count')[:15]: print('  ', g.count, g.kind, g.status_code, g.route[:70], 'first', g.first_seen.strftime('%H:%M'), 'last', g.last_seen.strftime('%H:%M'), '|', ' / '.join([l.strip() for l in g.traceback.strip().splitlines()[-3:]])[:300].replace('\"', ''))" 2>&1 | tail -20)
 echo "PREFLIGHT DONE"
