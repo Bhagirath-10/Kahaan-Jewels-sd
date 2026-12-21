@@ -83,6 +83,6 @@ for a in $(pm2 jlist 2>/dev/null | python3 -c "import json,sys;print(' '.join(p[
     [ -r "$f" ] || continue
     echo "### $a ($k)"
     echo "failed lines: $(grep -c 'Scheduled upload .* failed' "$f" 2>/dev/null)"
-    grep -E 'Scheduled upload .* failed|Failed to send error emails' "$f" 2>/dev/null | tail -n 25 | sed -E 's/\?[^ )]*/?…/g; s/(key|token|secret|authorization|pass[a-z]*)([^[:alnum:] ]?[[:space:]]*[=:][[:space:]]*)[^ ]+/\1\2…/Ig' | cut -c1-300
+    grep -E 'Scheduled upload .* (failed|SKIPPED|executed successfully)|not notifying again|Failed to send error emails|Scheduled feed: kept' "$f" 2>/dev/null | tail -n 40 | sed -E 's/\?[^ )]*/?…/g; s/(key|token|secret|authorization|pass[a-z]*)([^[:alnum:] ]?[[:space:]]*[=:][[:space:]]*)[^ ]+/\1\2…/Ig' | cut -c1-300
   done
 done
