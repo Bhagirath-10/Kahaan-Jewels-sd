@@ -101,3 +101,14 @@ for f in /var/log/nginx/access.log; do
   { grep -E '"POST [^"]*(run-now|/api/|field-mapping|fetch|extract)[^"]*"' "$f" 2>/dev/null | grep -i "sched\|api" | tail -n 40 \
    | awk '{print $4, $6, $7, $9}' | sed -E 's/\?[^ ]*/?…/g' | cut -c1-200; } || true
 done
+echo
+echo "## Supplier API refusals (HTTP 429 and other non-200) in the web app logs"
+for a in $(pm2 jlist 2>/dev/null | python3 -c "import json,sys;print(' '.join(p['name'] for p in json.load(sys.stdin) if 'production' in p['name']))" 2>/dev/null); do
+  for k in pm_out_log_path pm_err_log_path; do
+    f=$(pm2 jlist 2>/dev/null | python3 -c "import json,sys;print(next((p['pm2_env'].get('$k','') for p in json.load(sys.stdin) if p['name']=='$a'),''))" 2>/dev/null)
+    [ -r "$f" ] || continue
+    echo "### $a ($k)"
+    { grep -B1 -E 'API Error - URL:' "$f" 2>/dev/null | tail -n 30 \
+      | sed -E 's/\?[^ ,]*/?…/g; s/(key|token|secret|authorization|pass[a-z]*)([^[:alnum:] ]?[[:space:]]*[=:][[:space:]]*)[^ ,]+/\1\2…/Ig' | cut -c1-400; } || true
+  done
+done
