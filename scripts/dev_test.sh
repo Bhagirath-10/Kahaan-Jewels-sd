@@ -33,7 +33,7 @@ for f in $FILES; do
   [ -n "$res" ] && echo "$res" | grep -qE 'RESULT ([0-9]+)/\1$' || { [ -n "$res" ] && ok=no; }
   [ "$p" = 0 ] && [ -z "$res" ] && ok=no
   echo "$(basename "$f"): pass=$p fail=$fl tracebacks=$tb ${res} $([ $ok = yes ] && echo OK || echo FAILED)"
-  if [ $ok = no ]; then bad=$((bad+1)); echo "$out" | grep -E '^FAIL|Error|Traceback' | head -8 | cut -c1-300 | sed 's/^/    /'; fi
+  if [ $ok = no ]; then bad=$((bad+1)); echo "$out" | grep -E '^FAIL' | head -8 | cut -c1-300 | sed 's/^/    /'; echo "$out" | grep -A40 -m2 'Traceback' | grep -E '^  File|^[A-Za-z_.]+(Error|Exception|DoesNotExist)' | grep -vE '/usr/lib/|site-packages' | tail -12 | cut -c1-300 | sed -E "s/'[^']{20,}'/'…'/g; s/^/    /"; fi
 done
 echo "files: $n failed: $bad"
 [ "$bad" = 0 ] || { echo "STOP: $bad test file(s) did not pass"; exit 1; }
