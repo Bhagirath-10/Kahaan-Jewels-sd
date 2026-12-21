@@ -118,12 +118,31 @@ PY
   log "static files updated: $(echo "$CH" | wc -l)"
 fi
 
+# keep the development site apart from the live site on this shared server: its own cache
+# prefix and Redis database (cache + sessions) and background jobs run in-process (the only job
+# worker on the server belongs to the live site and uses the live database). Values are not secret.
+if grep -q "KJ_RUN_TASKS_IN_PROCESS" config/settings.py; then
+  cp -p .env "$BK/devenv-$TS.bak"; chmod 600 "$BK/devenv-$TS.bak"
+  added=""
+  for kv in CACHE_KEY_PREFIX=kahaan-dev REDIS_CACHE_DB=2 KJ_RUN_TASKS_IN_PROCESS=True; do
+    k=${kv%%=*}; grep -qE "^${k}=" .env || { printf '\n%s\n' "$kv" >> .env; added="$added $k"; }
+  done
+  log "development isolation settings:${added:- already present}"
+fi
+
 # reload (restart so the manifest and settings are re-read)
 IFS=',' read -ra W <<< "$WEB_APPS"; for a in "${W[@]}"; do pm2 restart "$a" >/dev/null; done
 sleep 8
 healthy || { log "site unhealthy after the release"; false; }
 trap - ERR
 log "site healthy after the release"
+if grep -q "KJ_RUN_TASKS_IN_PROCESS" config/settings.py; then
+  "$PY" manage.py shell -c "
+from django.conf import settings as s
+c=s.CACHES['default']
+ok = c.get('KEY_PREFIX') != 'kahaan' or 'redis' not in c['BACKEND'].lower()
+print('cache prefix', c.get('KEY_PREFIX'), '| redis db', str(c.get('LOCATION','')).rsplit('/',1)[-1], '| jobs in-process', getattr(s,'CELERY_TASK_ALWAYS_EAGER',False), '| separate from live:', ok and getattr(s,'CELERY_TASK_ALWAYS_EAGER',False))" 2>&1 | tail -1 | sed 's/^/  /'
+fi
 
 # quick page check: main pages answer without server errors
 log "page check (Host: ${HOST1:-none}):"
