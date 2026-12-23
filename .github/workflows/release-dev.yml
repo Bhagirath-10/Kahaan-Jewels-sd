@@ -28,7 +28,7 @@ jobs:
         env:
           BRANCH: ${{ inputs.branch }}
         run: |
-          case "$BRANCH" in dev|kj-daily/*|hotfix/dev-*) ;; *) echo "::error::Only the dev branch (or a kj-daily/ branch) goes to development."; exit 1;; esac
+          case "$BRANCH" in dev|kj-daily/*|kj-ui/*|hotfix/dev-*) ;; *) echo "::error::Only the dev branch (or a kj-daily/, kj-ui/ or hotfix/dev- branch) goes to development."; exit 1;; esac
           case "$BRANCH" in *[!A-Za-z0-9._/-]*) echo "::error::Invalid branch name."; exit 1;; esac
       - uses: actions/checkout@v4
       - name: Release (details saved privately)
