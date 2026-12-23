@@ -14,6 +14,6 @@ while read -r f; do
 done < <(find . -type f \( -name '*.webp' -o -name '*.jpg' -o -name '*.jpeg' -o -name '*.png' \) -size -8M | sed 's#^\./##')
 chmod -R go+rX "$DEV/media/blogs"; echo "blog pictures copied to development: $n"
 PORT=$(grep -E "^\s*bind\s*=" "$DEV/gunicorn-cfg.py" | head -1 | sed -E "s/.*:([0-9]+).*/\1/")
-for u in $(grep -oE "/fetch-[a-z-]+/" -h "$DEV/apps/frontend/templates/home.html" | sort -u) /fetch-showcase-section/ /fetch-deal-of-the-day-section/; do
+for u in $(grep -oE "/fetch-[a-z-]+/" -h "$DEV/apps/frontend/templates/home.html" | sort -u) /fetch-showcase-section/ /fetch-deal-of-the-day/; do
   curl -s -o /tmp/kj-part.$$ -m 30 -H 'X-Requested-With: XMLHttpRequest' -H "Referer: http://127.0.0.1:$PORT/" -w "$u %{http_code} %{size_download} bytes\n" "http://127.0.0.1:$PORT$u"
 done; rm -f /tmp/kj-part.$$
