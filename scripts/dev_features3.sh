@@ -156,6 +156,17 @@ with transaction.atomic():
     run = CertificateCheckRun.objects.filter(pk=1).first()
     print('     checked:', run.stones if run else 0, 'stones;', dict(CertificateFinding.objects.values_list('problem').annotate(n=Count('pk')).order_by()),
           dict(CertificateFinding.objects.filter(problem='format').values_list('reason').annotate(n=Count('pk')).order_by()))
+    # the usual shapes of the unusual numbers (digits shown as 9, letters as A), to see that the rules fit
+    import re as _re
+    from collections import Counter as _Counter
+    from apps.saved_searches.services import MODELS as _MODELS
+    shapes = _Counter()
+    for kind, model in _MODELS.items():
+        found = dict(CertificateFinding.objects.filter(problem='format', kind=kind).values_list('stone_id', 'reason'))
+        for pk, cert, number in model.objects.filter(pk__in=list(found)).values_list('pk', 'certificate', 'report_number'):
+            shapes[found[pk], kind, (cert or '-')[:8], _re.sub('[A-Za-z]', 'A', _re.sub(r'\d', '9', str(number)))[:24]] += 1
+    for (reason, kind, cert, shape), n in shapes.most_common(30):
+        print(f'     {n:5} {reason:11} {kind:4} {cert:8} {shape}')
     for show in ('several', 'single', 'format'):
         r, html, info = opened(a, 'get', reverse('certificate_checks'), {'show': show})
         chk(f'certificates {show}: the page opens', r.status_code == 200 and 'Certificate Numbers' in html, info)
