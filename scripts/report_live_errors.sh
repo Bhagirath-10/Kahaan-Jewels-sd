@@ -58,4 +58,4 @@ pm2 jlist 2>/dev/null | python3 -c "
 import json,sys
 for p in json.load(sys.stdin):
     if not p['name'].endswith('-dev'): print(p['pm2_env'].get('pm_err_log_path',''))" | sort -u | while read -r L; do
-  [ -f "$L" ] && grep -ohE "Error completing profile for user [^:]+" "$L"; done | sort -u | wc -l
+  [ -f "$L" ] && grep -aohE "Error completing profile for user [^:]+" "$L"; done | sort -u | wc -l
