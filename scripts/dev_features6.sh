@@ -83,7 +83,7 @@ with transaction.atomic():
     def upload(stock):
         path = tempfile.mkstemp(suffix='.xlsx', prefix='kjcheck_')[1]
         pd.DataFrame([{'Stock': n, 'Weight': 1.01, 'Price': 1000, 'Shape': 'Round', 'Color': 'G', 'Clarity': 'VS1', 'Pol': 'EX', 'Sym': 'EX', 'Status': x, 'City': 'Mumbai', 'Lab': 'GIA',
-                       'Cert': str(6280000000 + i)} for i, (n, x) in enumerate(stock.items())]).to_excel(path, index=False)
+                       'Cert': str(6280000000 + int(n[1:]) + (5000 if n[0] == 'B' else 0))} for i, (n, x) in enumerate(stock.items())]).to_excel(path, index=False)
         process_nd_excel_task_with_mapping(path, sup.pk, 'add', 'x.xlsx', MAP, 'excel', run_in_background=False)
         return BulkUploadLog.objects.filter(supplier=sup).latest('pk')
     mine = lambda: dict(NaturalDiamond.objects.filter(supplier=sup).values_list('supplier_stock_no', 'availability'))
