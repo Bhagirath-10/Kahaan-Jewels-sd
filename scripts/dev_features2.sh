@@ -14,11 +14,11 @@ export EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend REDIS_HOST=12
 echo "development code: $(git rev-parse --short HEAD)"
 # The nightly price comparison does not run by itself on development: one real run (low priority, own tables only)
 if grep -q "apps.market_insights" config/settings.py; then
-  S=$(date +%s); timeout 900 nice -n 15 "$PY" manage.py update_price_positions --again 2>/dev/null | tail -1; echo "price comparison: $(( $(date +%s) - S )) s"
+  S=$(date +%s); timeout 900 nice -n 15 "$PY" manage.py update_price_positions 2>/dev/null | tail -1; echo "price comparison: $(( $(date +%s) - S )) s"
 fi
 OUT=$(timeout 600 nice -n 10 "$PY" manage.py shell 2>&1 <<'PY'
 import logging; logging.disable(logging.CRITICAL)
-import json, time, uuid
+import json, re, time, uuid
 from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
@@ -76,7 +76,8 @@ with transaction.atomic():
         cache.clear()
         r, html, first = opened(c, 'get', url)
         r2, _, second = opened(c, 'get', url)
-        chk(f'list {url}', r.status_code == r2.status_code == 200 and len(r.context['page_obj']) > 0, f'first {first}, again {second}')
+        rows = len(set(re.findall(r'data-row-id="(\d+)"', html)))
+        chk(f'list {url}', r.status_code == r2.status_code == 200 and rows > 0, f'{rows} stones, first {first}, again {second}')
 
     # ---- share with a client
     picks = []
