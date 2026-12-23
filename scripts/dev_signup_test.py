@@ -36,6 +36,7 @@ def kj():
     if before or rows():
         with transaction.atomic(), connection.cursor() as c:
             nine = 90000   # own range, far above the numbers already given out
+            while User.objects.filter(email=f'kahaan.example{nine}@example.com').exists() or User.objects.filter(userprofile__phonenumber__contains=f'10000{nine}').exists(): nine += 1
             dummy_no, dummy_mail = f'10000{nine}', f'kahaan.example{nine}@example.com'
             c.execute('SELECT COUNT(*) FROM auth_user WHERE email=%s', [dummy_mail])
             if c.fetchone()[0]: print('STOP: dummy already used'); return
@@ -51,6 +52,7 @@ def kj():
             c.execute("UPDATE auth_user SET username=%s WHERE username=%s", [dummy_mail, mail])
         print('KJ 0 contact replaced by a dummy in rows:', n, '| accounts kept:', User.objects.filter(id__in=[u.id for u in before]).count())
     if users().exists(): print('STOP: contact still in use'); return
+    if os.environ['KJ_MODE'] == 'clear': show('after'); print('DONE cleared'); return
     from apps.mails_notifications import dev_backend
     from apps.usermanagement.whatsapp_otp import service as wa
     from django.core.mail.backends.smtp import EmailBackend

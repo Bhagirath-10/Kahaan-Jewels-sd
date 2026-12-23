@@ -9,7 +9,7 @@ on:
       action:
         description: "What to do"
         type: choice
-        options: [contacts-check, contacts-apply, messaging-look, messaging-on, signup-key, signup-look, signup-run, wa-key, wa-url]
+        options: [contacts-check, contacts-apply, messaging-look, messaging-on, signup-key, signup-look, signup-run, signup-clear, wa-key, wa-url]
         default: contacts-check
       blob:
         description: "Encrypted contact for the sign-up test (never plain text)"
