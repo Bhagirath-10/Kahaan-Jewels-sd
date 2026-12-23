@@ -10,7 +10,7 @@ print(next((p['pm2_env'].get('pm_cwd','') for p in json.load(sys.stdin) if p['na
 cd "$APP_DIR"
 PY=python3; for c in venv/bin/python .venv/bin/python env/bin/python; do [ -x "$c" ] && PY="$c" && break; done
 export EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend REDIS_HOST=127.0.0.255 WHATSAPP_SECURITY_KEY= \
-       CELERY_BROKER_URL=memory:// CELERY_RESULT_BACKEND=cache+memory:// DJANGO_EXTRA_ALLOWED_HOSTS=testserver PYTHONWARNINGS=ignore
+       CELERY_BROKER_URL=memory:// CELERY_RESULT_BACKEND=cache+memory:// DJANGO_EXTRA_ALLOWED_HOSTS=testserver PYTHONWARNINGS=ignore PYTHONUNBUFFERED=1
 echo "development code: $(git rev-parse --short HEAD)"
 OUT=$(timeout 600 nice -n 10 "$PY" manage.py shell 2>&1 <<'PY'
 import logging; logging.disable(logging.CRITICAL)
@@ -153,6 +153,6 @@ chk('everything rolled back', not User.objects.filter(username__contains=tag).ex
 print('END')
 PY
 )
-echo "$OUT" | grep -E '^(PASS|FAIL|END|     |[A-Za-z_.]+(Error|Exception|DoesNotExist))' | sed -E 's/[^ ]+@[^ ]+/…@…/g' | cut -c1-240
+echo "$OUT" | grep -E '^(PASS|FAIL|END|     |STEP|[A-Za-z_.]+(Error|Exception|DoesNotExist))' | sed -E 's/[^ ]+@[^ ]+/…@…/g' | cut -c1-240
 echo "$OUT" | grep -q '^END' && ! echo "$OUT" | grep -q '^FAIL' || { echo "$OUT" | grep -E '^  File' | grep -v site-packages | tail -4 | cut -c1-160; echo "STOP: the check did not pass"; exit 1; }
 echo "DONE"
