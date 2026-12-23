@@ -18,7 +18,7 @@ def mask(s):
     return re.sub(r\"(?i)(key|token|password|secret|signature)([=:]\s*)[^ &',]+\",r'\1\2***',s)
 groups={}; cur=None
 def close(b):
-    if not b or not b['exc']: return
+    if not b or not b['exc'] or 'DisallowedHost' in b['exc']: return
     app=[f for f in b['frames'] if '/apps/' in f or '/config/' in f or '/templates/' in f][-2:]
     key=(b['exc'][:110],tuple(app)); g=groups.setdefault(key,[0,b['at'],b['at'],b['req']]); g[0]+=1; g[2]=b['at']
 last=''; req=''
