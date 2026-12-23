@@ -31,7 +31,25 @@ def kj():
         print('KJ   rows holding this contact:', rows()); return us
     before = show('before')
     if os.environ['KJ_MODE'] == 'look': print('DONE look only'); return
-    if before: print('STOP: this contact already has an account; look at it first'); return
+    # free this contact: old accounts keep everything else, only the number / e-mail becomes a dummy
+    P = re.compile(r'e?mails?$|phone|mobile|whatsapp', re.I); from django.db import transaction
+    with transaction.atomic(), connection.cursor() as c:
+        nine = 90000   # own range, far above the numbers already given out
+        dummy_no, dummy_mail = f'10000{nine}', f'kahaan.example{nine}@example.com'
+        c.execute('SELECT COUNT(*) FROM auth_user WHERE email=%s', [dummy_mail])
+        if c.fetchone()[0]: print('STOP: dummy already used'); return
+        n = 0
+        for m in apps.get_models():
+            for f in m._meta.concrete_fields:
+                if not (P.search(f.name) and f.get_internal_type() in ('CharField', 'EmailField', 'TextField', 'JSONField') and m._meta.managed): continue
+                t, col, pk = q(m._meta.db_table), q(f.column), q(m._meta.pk.column)
+                c.execute(f"SELECT {pk}, CAST({col} AS CHAR) FROM {t} WHERE CAST({col} AS CHAR) LIKE %s OR CAST({col} AS CHAR) LIKE %s", [f'%{mail}%', f'%{ten}%'])
+                for i, v in c.fetchall():
+                    v2 = re.sub(re.escape(mail), dummy_mail, v.replace(ten, dummy_no), flags=re.I)
+                    c.execute(f"UPDATE {t} SET {col}=%s WHERE {pk}=%s", [v2, i]); n += c.rowcount
+        c.execute("UPDATE auth_user SET username=%s WHERE username=%s", [dummy_mail, mail])
+    print('KJ 0 contact replaced by a dummy in rows:', n, '| accounts kept:', User.objects.filter(id__in=[u.id for u in before]).count())
+    if users().exists(): print('STOP: contact still in use'); return
     from apps.mails_notifications import dev_backend
     from apps.usermanagement.whatsapp_otp import service as wa
     from django.core.mail.backends.smtp import EmailBackend
