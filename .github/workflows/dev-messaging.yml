@@ -36,7 +36,7 @@ jobs:
         run: |
           bash scripts/ssh_setup.sh
           case "${{ inputs.action }}" in
-            contacts-*) scp -q scripts/dev_dummy_contacts.py server:kj-ops/bin/ 2>/dev/null
+            contacts-*) for t in 1 2 3 4; do scp -q scripts/dev_dummy_contacts.py server:kj-ops/bin/ 2>/dev/null && break; sleep $((t*15)); done
               bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_dummy_contacts.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" ;;
             messaging-*) bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_messaging_switch.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" ;;
           esac
