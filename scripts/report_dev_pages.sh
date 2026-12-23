@@ -11,10 +11,10 @@ cd "$DIR" || exit 1
 PORT=$(grep -E "^\s*bind\s*=" gunicorn-cfg.py | head -1 | sed -E "s/.*:([0-9]+).*/\1/")
 SITE=$(grep -rlE "[:/]${PORT}([^0-9]|$)" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | xargs -r grep -hE '^\s*server_name' | sed -E 's/^\s*server_name//; s/;//' | tr ' ' '\n' | grep -v '^$' | sort -u | head -1)
 echo "code $(git rev-parse --short HEAD) | app $(sed -n 4p <<<"$INFO") | restarted $(TZ=Asia/Kolkata date -d "@$UP" '+%d %b %H:%M IST')"
-SITE="$SITE" python3 - <<'PY'
+SITE="${SITE:+https://$SITE}"; SITE="${SITE:-http://127.0.0.1:$PORT}" python3 - <<'PY'
 import os,re,time,urllib.request,urllib.error,concurrent.futures as cf
 from urllib.parse import urljoin
-B='https://'+os.environ['SITE']
+B=os.environ['SITE']
 def get(u,body=False):
     t=time.time()
     try:
