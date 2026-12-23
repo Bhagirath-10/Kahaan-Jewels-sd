@@ -9,7 +9,7 @@ on:
       action:
         description: "What to do"
         type: choice
-        options: [contacts-check, contacts-apply, messaging-look, messaging-on, signup-key, signup-look, signup-run]
+        options: [contacts-check, contacts-apply, messaging-look, messaging-on, signup-key, signup-look, signup-run, wa-key]
         default: contacts-check
       blob:
         description: "Encrypted contact for the sign-up test (never plain text)"
@@ -43,6 +43,8 @@ jobs:
             contacts-*) for t in 1 2 3 4; do scp -q scripts/dev_dummy_contacts.py server:kj-ops/bin/ 2>/dev/null && break; sleep $((t*15)); done
               bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_dummy_contacts.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" ;;
             messaging-*) bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_messaging_switch.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" ;;
+            wa-key) case "$BLOB" in ''|*[!A-Za-z0-9+/=]*) echo "::error::Invalid blob."; exit 1;; esac
+              bash scripts/run_remote.sh "dev-wa-key" scripts/dev_wa_key.sh "$BLOB" ;;
             signup-*) case "$BLOB" in *[!A-Za-z0-9+/=]*) echo "::error::Invalid blob."; exit 1;; esac
               for t in 1 2 3 4; do scp -q scripts/dev_signup_test.py server:kj-ops/bin/ 2>/dev/null && break; sleep $((t*15)); done
               bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_signup_test.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" "$BLOB" ;;
