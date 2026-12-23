@@ -9,7 +9,7 @@ on:
       action:
         description: "What to do"
         type: choice
-        options: [contacts-check, contacts-apply, messaging-look, messaging-on, signup-key, signup-look, signup-run, signup-clear, wa-key, wa-url]
+        options: [contacts-check, contacts-apply, messaging-look, messaging-on, signup-key, signup-look, signup-run, signup-clear, wa-key, wa-url, blog-pictures]
         default: contacts-check
       blob:
         description: "Encrypted contact for the sign-up test (never plain text)"
@@ -44,6 +44,7 @@ jobs:
               bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_dummy_contacts.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" ;;
             messaging-*) bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_messaging_switch.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" ;;
             wa-url) bash scripts/run_remote.sh "dev-wa-url" scripts/dev_wa_url.sh ;;
+            blog-pictures) bash scripts/run_remote.sh "dev-blog-pictures" scripts/dev_blog_pictures.sh ;;
             wa-key) case "$BLOB" in ''|*[!A-Za-z0-9+/=]*) echo "::error::Invalid blob."; exit 1;; esac
               bash scripts/run_remote.sh "dev-wa-key" scripts/dev_wa_key.sh "$BLOB" ;;
             signup-*) case "$BLOB" in *[!A-Za-z0-9+/=]*) echo "::error::Invalid blob."; exit 1;; esac
