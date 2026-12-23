@@ -43,6 +43,7 @@ PREV=$(git rev-parse HEAD); NEXT=$(git rev-parse FETCH_HEAD)
 # pages ask for a file that is not in the manifest under a name with its content hash
 # (name.<hash>.ext): make sure that copy exists for every such file, also from earlier releases
 hashed_copies() {
+umask 022
 "$PY" manage.py shell 2>/dev/null <<'PY' | grep '^  hashed' || log "hashed copies could not be made"
 import filecmp, os, shutil
 from django.contrib.staticfiles.storage import staticfiles_storage as st
@@ -59,6 +60,9 @@ for d, _, names in os.walk('static'):
         else: shutil.copy2(st.path(rel), target); new += 1
 print('  hashed copies: %d made, %d already there' % (new, have))
 PY
+# the web server runs as another user: public styles, scripts and pictures must be readable for it
+echo "  made readable for the web server: $(find staticfiles \( -type f ! -perm -o=r -o -type d ! -perm -o=rx \) -print | wc -l)"
+find staticfiles -type d ! -perm -o=rx -exec chmod go+rx {} + ; find staticfiles -type f ! -perm -o=r -exec chmod go+r {} +
 }
 # quick page check: main pages answer without server errors
 CH=""
@@ -70,10 +74,13 @@ for u in / /diamonds/ /lab-grown-diamonds/ /jewellery/ /blogs/ /login/ /register
 done
 for f in $CH; do c=$(code_of "$HOST1" "/static/$f"); [ "$c" = 200 ] || { echo "  /static/$f $c"; bad=$((bad+1)); }; done
 # every style, script and picture the home page really asks for
+PUB=$(grep -RlE "[:/]${PORT}([^0-9]|$)" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | xargs -r grep -hE '^\s*server_name' | sed -E 's/^\s*server_name//; s/;//' | tr ' ' '\n' | grep -E '^[a-z].*\.' | sort -u | head -1 || true)
+pub_code() { curl -sk -o /dev/null -m 25 --resolve "$PUB:443:127.0.0.1" -w '%{http_code}' "https://$PUB$1" || true; }
 HOMEHTML=$(curl -s -m 40 ${HOST1:+-H "Host: $HOST1"} "http://127.0.0.1:${PORT}/" || true)
 n=0; for f in $(grep -oE "(src|href)=[\"']/static/[^\"'?#]+" <<<"$HOMEHTML" | sed -E "s/^[a-z]+=.//" | sort -u); do
-  n=$((n+1)); c=$(code_of "$HOST1" "$f"); [ "$c" = 200 ] || { echo "  $f $c"; bad=$((bad+1)); }; done
-log "home page files checked: $n"; [ "$n" -gt 10 ] || bad=$((bad+1))
+  n=$((n+1)); c=$(code_of "$HOST1" "$f"); [ "$c" = 200 ] || { echo "  $f $c"; bad=$((bad+1)); }
+  [ -z "$PUB" ] || { c=$(pub_code "$f"); [ "$c" = 200 ] || { echo "  public address: $f $c"; bad=$((bad+1)); }; }; done
+log "public address checked: $([ -n "$PUB" ] && echo yes || echo no)"; log "home page files checked: $n"; [ "$n" -gt 10 ] || bad=$((bad+1))
 [ "$bad" = 0 ] || fail "$bad page(s) or file(s) failed after the release (code stays; check the report)"
 }
 if [ "$PREV" = "$NEXT" ]; then
@@ -127,7 +134,8 @@ rollback() {
 }
 trap rollback ERR
 
-# code
+# code (normal file rights; backups above stay private)
+umask 022
 G merge -q --ff-only "$NEXT" 2>/dev/null || G reset -q --hard "$NEXT"
 log "code now at $(git rev-parse --short HEAD)"
 

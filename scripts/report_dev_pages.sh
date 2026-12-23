@@ -12,7 +12,9 @@ PORT=$(grep -E "^\s*bind\s*=" gunicorn-cfg.py | head -1 | sed -E "s/.*:([0-9]+).
 SITE=$(grep -RlE "[:/]${PORT}([^0-9]|$)" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | xargs -r grep -hE '^\s*server_name' | sed -E 's/^\s*server_name//; s/;//' | tr ' ' '\n' | grep -v '^$' | sort -u)
 echo "site names: $(echo $SITE)"
 echo "code $(git rev-parse --short HEAD) | app $(sed -n 4p <<<"$INFO") | restarted $(TZ=Asia/Kolkata date -d "@$UP" '+%d %b %H:%M IST')"
-SITES="$(echo $SITE)" SITE="http://127.0.0.1:$PORT" python3 - <<'PY'
+LIVEDIR=$(pm2 jlist | python3 -c "
+import json,sys
+print(next((p['pm2_env'].get('pm_cwd','') for p in json.load(sys.stdin) if p['name'].endswith('_production')),''))") SITES="$(echo $SITE)" SITE="http://127.0.0.1:$PORT" python3 - <<'PY'
 import os,re,time,urllib.request,urllib.error,concurrent.futures as cf
 from urllib.parse import urljoin
 B=os.environ['SITE']
@@ -38,7 +40,12 @@ for x in css:
 with cf.ThreadPoolExecutor(4) as ex: res=list(ex.map(lambda x:(x,get(B+x)[0]),assets))
 bad=[(x,c) for x,c in res if c!=200]
 print('files checked',len(res),'| not found',len(bad))
-for x,c in bad[:40]: print('  ',c,x,'on',assets[x])
+for x,c in bad[:40]:
+    print('  ',c,x,'on',assets[x])
+    if x.startswith('/media/'):
+        n=os.path.basename(x).rsplit('.',1)[0]; L=os.environ.get('LIVEDIR','')
+        for w,b in (('dev','.'),('live',L)):
+            d=os.path.join(b,os.path.dirname(x)[1:]); print('       in',w+':',[f for f in (os.listdir(d) if b and os.path.isdir(d) else []) if f.startswith(n[:22])][:4])
 print('== the same files through the public web server (nginx)')
 import subprocess
 for host in os.environ.get('SITES','').split():
