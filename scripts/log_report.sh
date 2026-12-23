@@ -19,6 +19,26 @@ normalise='{ p=$0; sub(/\?.*/,"",p); gsub(/\/[0-9]+/,"/:n",p); gsub(/\/[A-Za-z0-
 echo "## ${LABEL} server — last ${HOURS}h (generated $(date -u '+%d %b %Y %H:%M UTC'))"
 echo
 
+# 0. The web server keeps one log per site. Use the log of the site that belongs to this application
+#    (the site block that mentions its folder); the configured file is only the fallback.
+SITE_LOG=$( (nginx -T 2>/dev/null || cat /etc/nginx/nginx.conf /etc/nginx/sites-enabled/* /etc/nginx/conf.d/* 2>/dev/null) | python3 -c '
+import os, re, sys
+app = sys.argv[1].rstrip("/") + "/"
+text = re.sub(r"(?m)^\s*#.*$", "", sys.stdin.read())
+logs = []
+for start in re.finditer(r"\bserver\s*\{", text):
+    depth, i = 1, start.end()
+    while i < len(text) and depth:
+        depth += {"{": 1, "}": -1}.get(text[i], 0); i += 1
+    block = text[start.end():i]
+    if app in block:
+        logs += re.findall(r"\baccess_log\s+([^\s;]+)", block)
+logs = [x for x in dict.fromkeys(logs) if x != "off" and os.access(x, os.R_OK)]
+if logs:
+    print(max(logs, key=os.path.getsize))
+' "$APP_DIR" 2>/dev/null)
+if [ -n "$SITE_LOG" ]; then ACCESS_LOG="$SITE_LOG"; else SITE_LOG="none found, using the general web log"; fi
+
 # 1. Web traffic from the nginx access log (combined format; request_time as last field if configured).
 if [ -r "$ACCESS_LOG" ]; then
   RECENT=$(mktemp)
@@ -34,6 +54,7 @@ if [ -r "$ACCESS_LOG" ]; then
   TOTAL=$(wc -l < "$RECENT")
   S5=$(awk '$9 ~ /^5/' "$RECENT" | wc -l); S4=$(awk '$9 ~ /^4/' "$RECENT" | wc -l)
   echo "### Traffic"
+  echo "- Log file: $(basename "$ACCESS_LOG") (site log: $( [ "$SITE_LOG" = "$ACCESS_LOG" ] && echo yes || echo "$SITE_LOG"))"
   echo "- Requests: $TOTAL · server errors (5xx): $S5 · not found / refused (4xx): $S4"
   if [ "$TOTAL" -gt 0 ]; then
     awk -v t="$TOTAL" -v s="$S5" 'BEGIN{printf "- Server error rate: %.2f%%\n", (s*100)/t}'
