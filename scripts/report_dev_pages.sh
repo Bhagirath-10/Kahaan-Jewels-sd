@@ -9,9 +9,10 @@ print(e.get('pm_cwd','')); print(e.get('pm_err_log_path','')); print(int(e.get('
 DIR=$(sed -n 1p <<<"$INFO"); ERR=$(sed -n 2p <<<"$INFO"); UP=$(sed -n 3p <<<"$INFO")
 cd "$DIR" || exit 1
 PORT=$(grep -E "^\s*bind\s*=" gunicorn-cfg.py | head -1 | sed -E "s/.*:([0-9]+).*/\1/")
-SITE=$(grep -RlE "[:/]${PORT}([^0-9]|$)" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | xargs -r grep -hE '^\s*server_name' | sed -E 's/^\s*server_name//; s/;//' | tr ' ' '\n' | grep -v '^$' | sort -u | head -1)
+SITE=$(grep -RlE "[:/]${PORT}([^0-9]|$)" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | xargs -r grep -hE '^\s*server_name' | sed -E 's/^\s*server_name//; s/;//' | tr ' ' '\n' | grep -v '^$' | sort -u)
+echo "site names: $(echo $SITE)"
 echo "code $(git rev-parse --short HEAD) | app $(sed -n 4p <<<"$INFO") | restarted $(TZ=Asia/Kolkata date -d "@$UP" '+%d %b %H:%M IST')"
-SITE="${SITE:+https://$SITE}"; SITE="${SITE:-http://127.0.0.1:$PORT}" python3 - <<'PY'
+SITES="$(echo $SITE)" SITE="http://127.0.0.1:$PORT" python3 - <<'PY'
 import os,re,time,urllib.request,urllib.error,concurrent.futures as cf
 from urllib.parse import urljoin
 B=os.environ['SITE']
@@ -38,6 +39,17 @@ with cf.ThreadPoolExecutor(4) as ex: res=list(ex.map(lambda x:(x,get(B+x)[0]),as
 bad=[(x,c) for x,c in res if c!=200]
 print('files checked',len(res),'| not found',len(bad))
 for x,c in bad[:40]: print('  ',c,x,'on',assets[x])
+print('== the same files through the public web server (nginx)')
+import subprocess
+for host in os.environ.get('SITES','').split():
+    if '.' not in host or host[0].isdigit(): continue
+    def pub(x):
+        o=subprocess.run(['curl','-sk','-o','/dev/null','-m','25','--resolve',host+':443:127.0.0.1','-w','%{http_code}','https://'+host+x],capture_output=True,text=True); return o.stdout or 'ERR'
+    with cf.ThreadPoolExecutor(4) as ex: rp=list(ex.map(lambda x:(x,pub(x)),['/','/login/','/jewellery/','/blogs/']+[x for x in assets if x.startswith('/static/')]))
+    b2=[(x,c) for x,c in rp if c!='200']; print(host.split('.')[0]+'.…','checked',len(rp),'| failed',len(b2)); [print('  ',c,x) for x,c in b2[:15]]
+print('== parts of the home page that load a moment later')
+for n,u in sorted(set(re.findall(r'''data-([a-z-]*url)=["'](/[^"']+)''',home))):
+    c,_,d,t=get(B+u); print('  ',n,u[:70],c,f'{t:.1f}s',len(d),'bytes','| videos title' if b'Diamond Stories' in d else '')
 print('== new sections on the home page')
 import html as H
 txt=H.unescape(re.sub(r'\s+',' ',re.sub(r'<[^>]+>',' ',home)))
