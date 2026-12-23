@@ -118,6 +118,25 @@ PY
   log "static files updated: $(echo "$CH" | wc -l)"
 fi
 
+# pages ask for a file that is not in the manifest under a name with its content hash
+# (name.<hash>.ext): make sure that copy exists for every such file, also from earlier releases
+"$PY" manage.py shell 2>/dev/null <<'PY' | grep '^  hashed' || log "hashed copies could not be made"
+import filecmp, os, shutil
+from django.contrib.staticfiles.storage import staticfiles_storage as st
+new = have = 0
+for d, _, names in os.walk('static'):
+    for n in names:
+        rel = os.path.relpath(os.path.join(d, n), 'static').replace(os.sep, '/')
+        if rel in getattr(st, 'hashed_files', {}):
+            continue
+        if not st.exists(rel) or not filecmp.cmp(os.path.join(d, n), st.path(rel), shallow=False):
+            os.makedirs(os.path.dirname(st.path(rel)), exist_ok=True); shutil.copy2(os.path.join(d, n), st.path(rel))
+        target = st.path(st.hashed_name(rel))
+        if os.path.exists(target): have += 1
+        else: shutil.copy2(st.path(rel), target); new += 1
+print('  hashed copies: %d made, %d already there' % (new, have))
+PY
+
 # keep the development site apart from the live site on this shared server: its own cache
 # prefix and Redis database (cache + sessions) and background jobs run in-process (the only job
 # worker on the server belongs to the live site and uses the live database). Values are not secret.
@@ -151,5 +170,10 @@ for u in / /diamonds/ /lab-grown-diamonds/ /jewellery/ /blogs/ /login/ /register
   c=$(code_of "$HOST1" "$u"); echo "  $u $c"; case "$c" in 5*|000) bad=$((bad+1));; esac
 done
 for f in $CH; do c=$(code_of "$HOST1" "/static/$f"); [ "$c" = 200 ] || { echo "  /static/$f $c"; bad=$((bad+1)); }; done
+# every style, script and picture the home page really asks for
+HOMEHTML=$(curl -s -m 40 ${HOST1:+-H "Host: $HOST1"} "http://127.0.0.1:${PORT}/" || true)
+n=0; for f in $(grep -oE "(src|href)=[\"']/static/[^\"'?#]+" <<<"$HOMEHTML" | sed -E "s/^[a-z]+=.//" | sort -u); do
+  n=$((n+1)); c=$(code_of "$HOST1" "$f"); [ "$c" = 200 ] || { echo "  $f $c"; bad=$((bad+1)); }; done
+log "home page files checked: $n"; [ "$n" -gt 10 ] || bad=$((bad+1))
 [ "$bad" = 0 ] || fail "$bad page(s) or file(s) failed after the release (code stays; check the report)"
 log "DONE: development runs $(git rev-parse --short HEAD)"

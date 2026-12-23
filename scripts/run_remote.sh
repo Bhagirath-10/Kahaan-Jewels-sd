@@ -10,9 +10,9 @@ name="$1"; job="$2"; shift 2
 q() { printf '%q ' "$@"; }
 
 ok=no
-for try in 1 2 3 4; do
+for try in 1 2 3 4 5 6 7 8 9 10; do
   if ssh -o ConnectTimeout=25 server 'mkdir -p ~/kj-ops/bin && chmod 700 ~/kj-ops' 2>ssh_err.txt; then ok=yes; break; fi
-  sleep $((try * 30))
+  sleep 10
 done
 if [ "$ok" != yes ]; then
   # Only a fixed category word is printed, never the SSH text (it can contain the address).
