@@ -19,13 +19,16 @@ def kj_main():
     E = re.compile(r'e?mails?$|^email$', re.I); P = re.compile(r'(phone|mobile|whatsapp)(_?(no|number|num))?$|phones$|phonenumber', re.I)
     SKIP = {('ordermanagement_invoicesettings', 'support_email'), ('mails_notifications_emaillog', 'from_email')}
     TEXT = ('CharField', 'EmailField', 'TextField', 'JSONField')
-    cols, texts = [], []
+    MOB = re.compile(r'(?<![\d.])(?:\+?91[\s-]?)?[6-9]\d{9}(?![\d.])')
+    WHOLE = {('usermanagement_deleteduser', 'data_dump'), ('frontend_kj_delux', 'all_details')}   # copies of whole records
+    cols, texts, js = [], [], set()
     for m in apps.get_models():
         o = m._meta
         if not o.managed or o.proxy: continue
         for f in o.concrete_fields:
             if f.get_internal_type() not in TEXT: continue
             key = (o.db_table, f.column)
+            if f.get_internal_type() == 'JSONField': js.add(key)
             if key in SKIP: continue
             if E.search(f.name): cols.append((*key, 'e'))
             elif P.search(f.name): cols.append((*key, 'p'))
@@ -51,6 +54,12 @@ def kj_main():
     def load(c, t, col):
         c.execute(f"SELECT DISTINCT BINARY {q(col)} FROM {q(t)} WHERE {q(col)} IS NOT NULL AND {q(col)}<>''")
         return [r[0].decode('utf-8', 'replace') if isinstance(r[0], (bytes, bytearray)) else str(r[0]) for r in c.fetchall()]
+    def update(c, t, col, new, old):
+        if (t, col) in js:   # a JSON column never equals a plain string
+            c.execute(f"UPDATE {q(t)} SET {q(col)}=%s WHERE CAST({q(col)} AS CHAR)=%s", [new, old])
+        else:
+            c.execute(f"UPDATE {q(t)} SET {q(col)}=%s WHERE {q(col)}=%s AND BINARY {q(col)}=%s", [new, old, old])
+        return c.rowcount
     def left(kind, v):
         return any(real_p(x.group()) for x in PH.finditer(v)) if kind == 'p' else any(real_e(x.group()) for x in EM.finditer(v))
     with transaction.atomic():
@@ -75,7 +84,7 @@ def kj_main():
                 for v in vals:
                     n = PH.sub(new_p, v) if kind == 'p' else EM.sub(new_e, v)
                     if n != v:
-                        c.execute(f"UPDATE {q(t)} SET {q(col)}=%s WHERE {q(col)}=%s AND BINARY {q(col)}=%s", [n, v, v]); rows += c.rowcount
+                        rows += update(c, t, col, n, v)
                 total += rows
                 if rows: print(f"KJ {t}.{col}: {rows} rows")
             print(f"KJ total rows {total}; different e-mails {len(emap)}, different numbers {len(pmap)}")
@@ -83,11 +92,19 @@ def kj_main():
             remain = sum(left(k[2], v) for k in cols for v in load(c, k[0], k[1]))
             print(f"KJ old contacts left in contact fields: {remain}")
             c.execute("SELECT COUNT(*) FROM auth_user WHERE id IN (%s)" % (','.join(map(str, ids)) or '0')); print('KJ kept accounts still present:', c.fetchone()[0])
-            # free-text columns that still mention an old address (information only)
+            # other text that mentions a contact: known old e-mails everywhere, every contact in record copies
+            known = lambda m: emap.get(m.group().lower(), m.group())
             for t, col in texts:
-                c.execute(f"SELECT {q(col)} FROM {q(t)} WHERE {q(col)} LIKE '%%@%%.%%' LIMIT 20000", [])
-                n = sum(any(x.group().lower() in emap for x in EM.finditer(str(r[0]))) for r in c.fetchall())
-                if n: print(f"KJ note: free text {t}.{col} mentions an old e-mail in {n} rows")
+                whole = (t, col) in WHOLE
+                c.execute(f"SELECT DISTINCT CAST({q(col)} AS CHAR) FROM {q(t)} WHERE {q(col)} LIKE '%%@%%.%%'" if not whole else f"SELECT DISTINCT CAST({q(col)} AS CHAR) FROM {q(t)} WHERE {q(col)} IS NOT NULL", [])
+                rows = 0; over = 0
+                for (v,) in c.fetchall():
+                    v = str(v); n = MOB.sub(new_p, EM.sub(new_e, v)) if whole else EM.sub(known, v)
+                    if n != v:
+                        if update(c, t, col, n, v): rows += 1
+                        else: over += 1
+                if rows or over: print(f"KJ text {t}.{col}: {rows} rows" + (f", {over} NOT changed" if over else ''))
+                remain += over
             if remain: raise RuntimeError('old contacts left; rolled back')
         if os.environ['KJ_MODE'] != 'apply':
             transaction.set_rollback(True)
