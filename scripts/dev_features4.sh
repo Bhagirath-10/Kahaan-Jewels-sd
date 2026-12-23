@@ -73,7 +73,7 @@ with transaction.atomic():
     chk('the supplier sees the notes', r.status_code == 200 and log.notes[0][:30] in r.content.decode(), f'{time.time() - t:.2f}s')
     log, got = upload([row(STOCK='X1', AVAILABILITY='nice')], action='replace')
     chk('nothing fits: the stock stays and the main reason is named', len(got) == 4 and 'Main reason' in str(log.errors), log.status)
-    path = sheet([row(STOCK='A', AVAILABILITY='nice')])
+    path = sheet([row(STOCK=f'A{i}', AVAILABILITY='nice') for i in range(3)])
     chk('a wrong column is pointed out', 'Availability needs' in (mapping_check.mapping_problem(path, {'availability': 'AVAILABILITY'}) or ''))
     a = client(admin)
     for reason in ('grown', 'both'):
