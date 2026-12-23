@@ -58,7 +58,9 @@ def person(role, n, staff=False):
 
 def client(u):
     c = Client(HTTP_HOST='testserver', REMOTE_ADDR='10.0.0.77', HTTP_ACCEPT='text/html', secure=True)
-    c.force_login(u); return c
+    c.force_login(u)
+    c.get('/robots.txt')  # a new test client loads the middleware (static file list) once: not part of the page times
+    return c
 
 def opened(c, method, url, *a, **k):
     t = time.time()
