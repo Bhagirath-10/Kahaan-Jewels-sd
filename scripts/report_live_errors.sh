@@ -7,7 +7,8 @@ import json,sys
 for p in json.load(sys.stdin):
     if not p['name'].endswith('-dev'):
         for k in ('pm_err_log_path','pm_out_log_path'):
-            print(p['name'].split('_')[-1], p['pm2_env'].get(k,''))" | sort -u | while read -r NAME L; do
+            print(p['name'].split('_')[-1], p['pm2_env'].get(k,''))
+        print('site', p['pm2_env'].get('pm_cwd','')+'/logs/errors.log')" | sort -u | while read -r NAME L; do
   [ -f "$L" ] || continue
   echo "## $NAME $(basename "$L")"
   tail -n 60000 "$L" | nice -n 19 python3 -c "
