@@ -17,7 +17,7 @@ on:
       report:
         description: "Which report"
         type: choice
-        options: [sync-errors, server-state, release-preflight, dev-errors, shared-phones, dev-messaging, otp-results]
+        options: [sync-errors, server-state, release-preflight, dev-errors, shared-phones, dev-messaging, otp-results, mail-volume]
         default: sync-errors
       days:
         description: "How many days back"
@@ -54,6 +54,7 @@ jobs:
             shared-phones) bash scripts/run_remote.sh "report-shared-phones-${{ inputs.server }}" scripts/report_shared_phones.sh "$APP_DIR" ;;
             dev-messaging) bash scripts/run_remote.sh "report-dev-messaging" scripts/report_dev_messaging.sh "$APP_DIR" ;;
             otp-results) bash scripts/run_remote.sh "report-otp-results" scripts/report_otp_results.sh "$APP_DIR" ;;
+            mail-volume) bash scripts/run_remote.sh "report-mail-volume" scripts/report_mail_volume.sh ;;
             release-preflight) bash scripts/run_remote.sh "report-release-preflight" scripts/report_release_preflight.sh "$APP_DIR" ;;
           esac
       - if: always()
