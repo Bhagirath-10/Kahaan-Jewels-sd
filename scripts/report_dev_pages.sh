@@ -8,29 +8,32 @@ p=next(p for p in json.load(sys.stdin) if p['name'].endswith('-dev')); e=p['pm2_
 print(e.get('pm_cwd','')); print(e.get('pm_err_log_path','')); print(int(e.get('pm_uptime',0)/1000)); print(e.get('status'))")
 DIR=$(sed -n 1p <<<"$INFO"); ERR=$(sed -n 2p <<<"$INFO"); UP=$(sed -n 3p <<<"$INFO")
 cd "$DIR" || exit 1
+PORT=$(grep -E "^\s*bind\s*=" gunicorn-cfg.py | head -1 | sed -E "s/.*:([0-9]+).*/\1/")
+SITE=$(grep -rlE "[:/]${PORT}([^0-9]|$)" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | xargs -r grep -hE '^\s*server_name' | sed -E 's/^\s*server_name//; s/;//' | tr ' ' '\n' | grep -v '^$' | sort -u | head -1)
 echo "code $(git rev-parse --short HEAD) | app $(sed -n 4p <<<"$INFO") | restarted $(TZ=Asia/Kolkata date -d "@$UP" '+%d %b %H:%M IST')"
-python3 - <<'PY'
-import re,time,urllib.request,urllib.error,concurrent.futures as cf
-B='https://development.kahaanjewels.com'
+SITE="$SITE" python3 - <<'PY'
+import os,re,time,urllib.request,urllib.error,concurrent.futures as cf
+from urllib.parse import urljoin
+B='https://'+os.environ['SITE']
 def get(u,body=False):
     t=time.time()
     try:
         r=urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'Mozilla/5.0 (release check)'}),timeout=40); d=r.read(); return r.status,r.geturl(),d,time.time()-t
     except urllib.error.HTTPError as e: return e.code,u,b'',time.time()-t
     except Exception as e: return type(e).__name__,u,b'',time.time()-t
-pages=['/','/about-us/','/faq/','/blogs/','/services/','/contact-us/','/login/','/register/','/diamonds/','/lab-grown-diamonds/','/jewellery/','/kj-luxe/','/shipping-policy/','/return-policy/','/cart/','/sitemap.xml']
+pages=['/','/about-us/','/faqs/','/blogs/','/services/','/contact-us/','/login/','/register/','/diamonds/','/lab-grown-diamonds/','/jewellery/','/shipping-returns/','/return-policy/','/cart/','/sitemap.xml']
 assets={}; home=''
 for p in pages:
     c,u,d,t=get(B+p); h=d.decode('utf8','replace')
     if p=='/': home=h
     a=set(re.findall(r'''(?:src|href|poster)=["'](/(?:static|media)/[^"'?#]+)''',h))|set(re.findall(r'''url\(["']?(/(?:static|media)/[^"')?#]+)''',h))
     for x in a: assets.setdefault(x,p)
-    print(f'{p} {c} {t:.1f}s {len(d)//1024}KB files {len(a)} header {"kjf-header" in h} footer {"kjf-foot" in h}'+('' if u==B+p else ' -> '+u.replace(B,'')))
+    print(f'{p} {c} {t:.1f}s {len(d)//1024}KB files {len(a)} header {"kjf-header" in h} footer {"kjf-ft" in h}'+('' if u==B+p else ' -> '+u.replace(B,'')))
 css=[x for x in assets if x.endswith('.css') and 'kj-figma' in x]
 for x in css:
     c,u,d,t=get(B+x); s=d.decode('utf8','replace'); print('style file',x.split('/')[-1],c,len(d)//1024,'KB')
     for m in re.findall(r'''url\(["']?([^"')?#]+)''',s):
-        if not m.startswith(('data:','http')): assets.setdefault(urllib.request.urljoin(x,m) if hasattr(urllib.request,'urljoin') else __import__('urllib.parse',fromlist=['x']).urljoin(x,m),'style file')
+        if not m.startswith(('data:','http')): assets.setdefault(urljoin(x,m),'style file')
 with cf.ThreadPoolExecutor(4) as ex: res=list(ex.map(lambda x:(x,get(B+x)[0]),assets))
 bad=[(x,c) for x,c in res if c!=200]
 print('files checked',len(res),'| not found',len(bad))
