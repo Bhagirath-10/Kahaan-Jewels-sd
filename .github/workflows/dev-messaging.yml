@@ -1,0 +1,44 @@
+# PRIVACY: this repository and its run logs are public. Jobs print only a
+# one-line OK / FAILED status; the full output goes to the private repository.
+# E-mail and WhatsApp on the DEVELOPMENT server only (never production): dummy contacts and switch-on.
+name: Development messaging
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "What to do"
+        type: choice
+        options: [contacts-check, contacts-apply, messaging-look, messaging-on]
+        default: contacts-check
+
+permissions:
+  contents: read
+
+concurrency: { group: dev-messaging, cancel-in-progress: false }
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: SSH_HOST
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run on development (details saved privately)
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          HOST: ${{ secrets.SSH_HOST }}
+          USER_: ${{ secrets.SSH_USER }}
+          PORT: ${{ secrets.SSH_PORT || '22' }}
+          APP_DIR: ${{ secrets.APP_DIR }}
+          PREFIX: nice -n 10
+        run: |
+          bash scripts/ssh_setup.sh
+          case "${{ inputs.action }}" in
+            contacts-*) scp -q scripts/dev_dummy_contacts.py server:kj-ops/bin/ 2>/dev/null
+              bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_dummy_contacts.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" ;;
+            messaging-*) bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_messaging_switch.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" ;;
+          esac
+      - if: always()
+        run: rm -f ~/.ssh/id_deploy
