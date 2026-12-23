@@ -9,8 +9,11 @@ on:
       action:
         description: "What to do"
         type: choice
-        options: [contacts-check, contacts-apply, messaging-look, messaging-on]
+        options: [contacts-check, contacts-apply, messaging-look, messaging-on, signup-key, signup-look, signup-run]
         default: contacts-check
+      blob:
+        description: "Encrypted contact for the sign-up test (never plain text)"
+        default: ""
 
 permissions:
   contents: read
@@ -33,12 +36,16 @@ jobs:
           PORT: ${{ secrets.SSH_PORT || '22' }}
           APP_DIR: ${{ secrets.APP_DIR }}
           PREFIX: nice -n 10
+          BLOB: ${{ inputs.blob }}
         run: |
           bash scripts/ssh_setup.sh
           case "${{ inputs.action }}" in
             contacts-*) for t in 1 2 3 4; do scp -q scripts/dev_dummy_contacts.py server:kj-ops/bin/ 2>/dev/null && break; sleep $((t*15)); done
               bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_dummy_contacts.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" ;;
             messaging-*) bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_messaging_switch.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" ;;
+            signup-*) case "$BLOB" in *[!A-Za-z0-9+/=]*) echo "::error::Invalid blob."; exit 1;; esac
+              for t in 1 2 3 4; do scp -q scripts/dev_signup_test.py server:kj-ops/bin/ 2>/dev/null && break; sleep $((t*15)); done
+              bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_signup_test.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" "$BLOB" ;;
           esac
       - if: always()
         run: rm -f ~/.ssh/id_deploy
