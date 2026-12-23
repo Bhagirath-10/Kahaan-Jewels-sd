@@ -53,3 +53,9 @@ for ln in open(sys.argv[1], errors='ignore'):
 print(n, 'requests', dict(status.most_common(12)))
 for (code, page), k in pages.most_common(15): print('-', k, 'x', code, re.sub(r'[A-Za-z0-9_-]{25,}', ':id', page)[:120])
 EOF2
+echo "## people whose profile could not be saved (count of different accounts, no names)"
+pm2 jlist 2>/dev/null | python3 -c "
+import json,sys
+for p in json.load(sys.stdin):
+    if not p['name'].endswith('-dev'): print(p['pm2_env'].get('pm_err_log_path',''))" | sort -u | while read -r L; do
+  [ -f "$L" ] && grep -ohE "Error completing profile for user [^:]+" "$L"; done | sort -u | wc -l
