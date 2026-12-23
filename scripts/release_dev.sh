@@ -40,7 +40,47 @@ healthy || fail "the development site is not healthy BEFORE the release"
 
 G fetch -q origin "$BRANCH" || fail "cannot fetch $BRANCH"
 PREV=$(git rev-parse HEAD); NEXT=$(git rev-parse FETCH_HEAD)
-[ "$PREV" != "$NEXT" ] || fail "the development folder already runs ${NEXT:0:8}"
+# pages ask for a file that is not in the manifest under a name with its content hash
+# (name.<hash>.ext): make sure that copy exists for every such file, also from earlier releases
+hashed_copies() {
+"$PY" manage.py shell 2>/dev/null <<'PY' | grep '^  hashed' || log "hashed copies could not be made"
+import filecmp, os, shutil
+from django.contrib.staticfiles.storage import staticfiles_storage as st
+new = have = 0
+for d, _, names in os.walk('static'):
+    for n in names:
+        rel = os.path.relpath(os.path.join(d, n), 'static').replace(os.sep, '/')
+        if rel in getattr(st, 'hashed_files', {}):
+            continue
+        if not st.exists(rel) or not filecmp.cmp(os.path.join(d, n), st.path(rel), shallow=False):
+            os.makedirs(os.path.dirname(st.path(rel)), exist_ok=True); shutil.copy2(os.path.join(d, n), st.path(rel))
+        target = st.path(st.hashed_name(rel))
+        if os.path.exists(target): have += 1
+        else: shutil.copy2(st.path(rel), target); new += 1
+print('  hashed copies: %d made, %d already there' % (new, have))
+PY
+}
+# quick page check: main pages answer without server errors
+CH=""
+page_check() {
+log "page check (Host: ${HOST1:-none}):"
+bad=0
+for u in / /diamonds/ /lab-grown-diamonds/ /jewellery/ /blogs/ /login/ /register/ /contact-us/ /sitemap.xml /robots.txt; do
+  c=$(code_of "$HOST1" "$u"); echo "  $u $c"; case "$c" in 5*|000) bad=$((bad+1));; esac
+done
+for f in $CH; do c=$(code_of "$HOST1" "/static/$f"); [ "$c" = 200 ] || { echo "  /static/$f $c"; bad=$((bad+1)); }; done
+# every style, script and picture the home page really asks for
+HOMEHTML=$(curl -s -m 40 ${HOST1:+-H "Host: $HOST1"} "http://127.0.0.1:${PORT}/" || true)
+n=0; for f in $(grep -oE "(src|href)=[\"']/static/[^\"'?#]+" <<<"$HOMEHTML" | sed -E "s/^[a-z]+=.//" | sort -u); do
+  n=$((n+1)); c=$(code_of "$HOST1" "$f"); [ "$c" = 200 ] || { echo "  $f $c"; bad=$((bad+1)); }; done
+log "home page files checked: $n"; [ "$n" -gt 10 ] || bad=$((bad+1))
+[ "$bad" = 0 ] || fail "$bad page(s) or file(s) failed after the release (code stays; check the report)"
+}
+if [ "$PREV" = "$NEXT" ]; then
+  trap - ERR
+  log "the development folder already runs ${NEXT:0:8}: checking its style, script and picture files only"
+  hashed_copies; page_check; log "DONE: development runs ${NEXT:0:8}"; exit 0
+fi
 EDITS=$(G diff --name-only -- . ':(exclude)staticfiles' | grep -v __pycache__ || true)
 [ -z "$EDITS" ] || { echo "$EDITS" | head; fail "the folder has $(echo "$EDITS" | wc -l) edited file(s); nothing changed"; }
 log "release ${PREV:0:8} -> ${NEXT:0:8} ($(git rev-list --count "$PREV..$NEXT") commits, $(git diff --name-only "$PREV" "$NEXT" | wc -l) files)"
@@ -118,24 +158,7 @@ PY
   log "static files updated: $(echo "$CH" | wc -l)"
 fi
 
-# pages ask for a file that is not in the manifest under a name with its content hash
-# (name.<hash>.ext): make sure that copy exists for every such file, also from earlier releases
-"$PY" manage.py shell 2>/dev/null <<'PY' | grep '^  hashed' || log "hashed copies could not be made"
-import filecmp, os, shutil
-from django.contrib.staticfiles.storage import staticfiles_storage as st
-new = have = 0
-for d, _, names in os.walk('static'):
-    for n in names:
-        rel = os.path.relpath(os.path.join(d, n), 'static').replace(os.sep, '/')
-        if rel in getattr(st, 'hashed_files', {}):
-            continue
-        if not st.exists(rel) or not filecmp.cmp(os.path.join(d, n), st.path(rel), shallow=False):
-            os.makedirs(os.path.dirname(st.path(rel)), exist_ok=True); shutil.copy2(os.path.join(d, n), st.path(rel))
-        target = st.path(st.hashed_name(rel))
-        if os.path.exists(target): have += 1
-        else: shutil.copy2(st.path(rel), target); new += 1
-print('  hashed copies: %d made, %d already there' % (new, have))
-PY
+hashed_copies
 
 # keep the development site apart from the live site on this shared server: its own cache
 # prefix and Redis database (cache + sessions) and background jobs run in-process (the only job
@@ -163,17 +186,5 @@ ok = c.get('KEY_PREFIX') != 'kahaan' or 'redis' not in c['BACKEND'].lower()
 print('cache prefix', c.get('KEY_PREFIX'), '| redis db', str(c.get('LOCATION','')).rsplit('/',1)[-1], '| jobs in-process', getattr(s,'CELERY_TASK_ALWAYS_EAGER',False), '| separate from live:', ok and getattr(s,'CELERY_TASK_ALWAYS_EAGER',False))" 2>&1 | tail -1 | sed 's/^/  /'
 fi
 
-# quick page check: main pages answer without server errors
-log "page check (Host: ${HOST1:-none}):"
-bad=0
-for u in / /diamonds/ /lab-grown-diamonds/ /jewellery/ /blogs/ /login/ /register/ /contact-us/ /sitemap.xml /robots.txt; do
-  c=$(code_of "$HOST1" "$u"); echo "  $u $c"; case "$c" in 5*|000) bad=$((bad+1));; esac
-done
-for f in $CH; do c=$(code_of "$HOST1" "/static/$f"); [ "$c" = 200 ] || { echo "  /static/$f $c"; bad=$((bad+1)); }; done
-# every style, script and picture the home page really asks for
-HOMEHTML=$(curl -s -m 40 ${HOST1:+-H "Host: $HOST1"} "http://127.0.0.1:${PORT}/" || true)
-n=0; for f in $(grep -oE "(src|href)=[\"']/static/[^\"'?#]+" <<<"$HOMEHTML" | sed -E "s/^[a-z]+=.//" | sort -u); do
-  n=$((n+1)); c=$(code_of "$HOST1" "$f"); [ "$c" = 200 ] || { echo "  $f $c"; bad=$((bad+1)); }; done
-log "home page files checked: $n"; [ "$n" -gt 10 ] || bad=$((bad+1))
-[ "$bad" = 0 ] || fail "$bad page(s) or file(s) failed after the release (code stays; check the report)"
+page_check
 log "DONE: development runs $(git rev-parse --short HEAD)"
