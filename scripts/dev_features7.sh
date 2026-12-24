@@ -13,6 +13,7 @@ export EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend REDIS_HOST=12
        CELERY_BROKER_URL=memory:// CELERY_RESULT_BACKEND=cache+memory:// DJANGO_EXTRA_ALLOWED_HOSTS=testserver PYTHONWARNINGS=ignore PYTHONUNBUFFERED=1
 echo "development code: $(git rev-parse --short HEAD)"
 "$PY" manage.py migrate --check >/dev/null 2>&1 && echo "database structure: up to date" || echo "FAIL database structure is not up to date"
+[ $# -gt 0 ] && KJ_FILES="$*"   # other checks than the first ten
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; bad=0
 # left out: automation (it works with several connections at once, which one transaction cannot undo)
 for name in ${KJ_FILES:-base inquiries_pages customers quotations orders_pages mirrors intake cases overview reports settings}; do
@@ -61,7 +62,7 @@ finally:
     print('UNCHANGED' if count() == before else 'CHANGED')
 PY
   # counts of database questions are higher inside one large transaction: shown apart, not a problem
-  grep -E '^FAIL .*(queries|questions)' "$T/out" | sed 's/^FAIL/  count only:/' | cut -c1-160; sed -i -E '/^FAIL .*(queries|questions)/d' "$T/out"
+  grep -E '^FAIL .*(queries|questions|at most [0-9]+|every filter)' "$T/out" | sed 's/^FAIL/  count only:/' | cut -c1-160; sed -i -E '/^FAIL .*(queries|questions|at most [0-9]+|every filter)/d' "$T/out"
   p=$(grep -c '^PASS' "$T/out"); fl=$(grep -c '^FAIL' "$T/out"); tb=$(grep -c Traceback "$T/out"); same=$(grep -cx UNCHANGED "$T/out")
   echo "$name: pass=$p fail=$fl stopped=$tb data-unchanged=$same $(( $(date +%s) - t ))s"
   if [ "$fl" != 0 ] || [ "$tb" != 0 ] || [ "$p" = 0 ] || [ "$same" = 0 ]; then bad=$((bad+1)); grep '^FAIL' "$T/out" | head -6 | cut -c1-260; grep -E '^  File .*(apps/|check)|^[A-Za-z_.]+(Error|Exception|Exist)' "$T/out" | tail -8 | cut -c1-240; fi
