@@ -72,7 +72,7 @@ jobs:
             dev-features7) bash scripts/run_remote.sh "report-dev-features7" scripts/dev_features7.sh ;;
             dev-features8) bash scripts/run_remote.sh "report-dev-features8" scripts/dev_features7.sh appointments cases_pages connections customer_page customer_service customers_merge files help inquiries inquiries_contact interest my_day night_b ;;
             dev-private-files) bash scripts/run_remote.sh "report-dev-private-files" scripts/dev_private_files.sh dev ;;
-            dev-speed) bash scripts/run_remote.sh "report-dev-speed" scripts/dev_speed.sh dev ;;
+            dev-speed) bash scripts/run_remote.sh "report-dev-speed" scripts/dev_speed.sh kj-daily/2026-12-25-first-morning ;;
             release-preflight) bash scripts/run_remote.sh "report-release-preflight" scripts/report_release_preflight.sh "$APP_DIR" ;;
           esac
       - if: always()
