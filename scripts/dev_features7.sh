@@ -26,7 +26,9 @@ from decimal import Decimal
 from django.conf import settings as s
 assert 'locmem' in s.EMAIL_BACKEND and 'redis' not in str(s.CACHES).lower(), 'isolation not active'
 assert 'prod' not in s.DATABASES['default']['NAME'], 'refusing: production database'
-s.MEDIA_ROOT = os.environ['KJ_TMP']
+from django.test.utils import override_settings
+place = {**s.STORAGES['default'], 'OPTIONS': {**s.STORAGES['default'].get('OPTIONS', {}), 'location': os.environ['KJ_TMP']}}
+override_settings(MEDIA_ROOT=os.environ['KJ_TMP'], STORAGES={**s.STORAGES, 'default': place}).enable()   # files are saved and read there
 from django.core.cache import cache
 from django.test.utils import setup_test_environment
 setup_test_environment(debug=s.DEBUG)   # lets a check read what a page was made of; e-mails stay in memory
@@ -72,6 +74,9 @@ PY
   if [ "$fl" != 0 ] || [ "$tb" != 0 ] || [ "$p" = 0 ] || [ "$same" = 0 ]; then bad=$((bad+1)); grep '^FAIL' "$T/out" | head -6 | cut -c1-260; grep -E '^  File .*(apps/|check)|^[A-Za-z_.]+(Error|Exception|Exist)' "$T/out" | tail -8 | cut -c1-240; fi
 done
 echo "files with problems: $bad"
+echo "== files on the disk that were saved in the last 14 hours (the checks must leave none)"
+ROOT=$("$PY" manage.py shell -c "from django.conf import settings; print('ROOT', settings.MEDIA_ROOT)" 2>/dev/null | sed -n 's/^ROOT //p')
+[ -d "$ROOT" ] && (cd "$ROOT" && find . -type f -mmin -840 -printf '%TH:%TM %h\n' | sort | uniq -c | tail -40; echo "total $(find . -type f -mmin -840 | wc -l)")
 echo "== last run of the timed job (nothing is started here)"
 nice -n 15 "$PY" manage.py shell 2>/dev/null <<'PY' | grep '^job'
 from apps.crm.models.setup import CrmJobState
