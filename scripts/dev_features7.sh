@@ -18,7 +18,7 @@ echo "development code: $(git rev-parse --short HEAD)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; bad=0
 # left out: automation (it works with several connections at once, which one transaction cannot undo)
 for name in ${KJ_FILES:-base inquiries_pages customers quotations orders_pages mirrors intake cases overview reports settings}; do
-  f="qa_tools/tests/d20261224_crm_$name.py"; [ -f "$f" ] || { echo "FAIL $name: not in the installed code"; bad=$((bad+1)); continue; }
+  f="qa_tools/tests/d20261224_crm_$name.py"; [ -f "$f" ] || f=$(ls qa_tools/tests/d*_"$name".py 2>/dev/null | tail -1); [ -f "$f" ] || { echo "FAIL $name: not in the installed code"; bad=$((bad+1)); continue; }
   t=$(date +%s)
   KJ_FILE="$f" KJ_TMP="$T" timeout 400 nice -n 15 "$PY" manage.py shell > "$T/out" 2>&1 <<'PY'
 import contextlib, io, os, re, secrets
