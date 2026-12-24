@@ -10,7 +10,8 @@ print(next((p['pm2_env'].get('pm_cwd','') for p in json.load(sys.stdin) if p['na
 cd "$APP_DIR"
 PY=python3; for c in venv/bin/python .venv/bin/python env/bin/python; do [ -x "$c" ] && PY="$c" && break; done
 export EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend REDIS_HOST=127.0.0.255 WHATSAPP_SECURITY_KEY= \
-       CELERY_BROKER_URL=memory:// CELERY_RESULT_BACKEND=cache+memory:// DJANGO_EXTRA_ALLOWED_HOSTS=testserver PYTHONWARNINGS=ignore PYTHONUNBUFFERED=1
+       CELERY_BROKER_URL=memory:// CELERY_RESULT_BACKEND=cache+memory:// DJANGO_EXTRA_ALLOWED_HOSTS=testserver PYTHONWARNINGS=ignore PYTHONUNBUFFERED=1 \
+       CRM_JOB_FROM_PAGES=False   # the timed job works on its own connection: it would not be undone and would change what a check looks at
 echo "development code: $(git rev-parse --short HEAD)"
 "$PY" manage.py migrate --check >/dev/null 2>&1 && echo "database structure: up to date" || echo "FAIL database structure is not up to date"
 [ $# -gt 0 ] && KJ_FILES="$*"   # other checks than the first ten
@@ -20,7 +21,7 @@ for name in ${KJ_FILES:-base inquiries_pages customers quotations orders_pages m
   f="qa_tools/tests/d20261224_crm_$name.py"; [ -f "$f" ] || { echo "FAIL $name: not in the installed code"; bad=$((bad+1)); continue; }
   t=$(date +%s)
   KJ_FILE="$f" KJ_TMP="$T" timeout 400 nice -n 15 "$PY" manage.py shell > "$T/out" 2>&1 <<'PY'
-import os
+import contextlib, io, os, re, secrets
 from decimal import Decimal
 from django.conf import settings as s
 assert 'locmem' in s.EMAIL_BACKEND and 'redis' not in str(s.CACHES).lower(), 'isolation not active'
@@ -56,6 +57,9 @@ try:
     with transaction.atomic():
         Country.objects.filter(name='United States').update(code='US')
         CurrencyRate.objects.filter(source_currency='USD', target_currency='INR').update(rate=Decimal('84'))
+        # the accounts the checks sign in with exist only inside this transaction, with a password nobody knows
+        accounts = re.sub(r"(?m)^PW = .*$", f"PW = {secrets.token_urlsafe(24)!r}", open('qa_tools/seed.py').read())
+        with contextlib.redirect_stdout(io.StringIO()): exec(compile(accounts, 'accounts', 'exec'), {'__name__': 'accounts'})
         exec(source, {'__name__': 'check'})
         transaction.set_rollback(True)
 finally:
