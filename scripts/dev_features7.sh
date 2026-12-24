@@ -19,14 +19,20 @@ for name in ${KJ_FILES:-base inquiries_pages customers quotations orders_pages m
   f="qa_tools/tests/d20261224_crm_$name.py"; [ -f "$f" ] || { echo "FAIL $name: not in the installed code"; bad=$((bad+1)); continue; }
   t=$(date +%s)
   KJ_FILE="$f" KJ_TMP="$T" timeout 400 nice -n 15 "$PY" manage.py shell > "$T/out" 2>&1 <<'PY'
-import os, sys
+import os
+from decimal import Decimal
 from django.conf import settings as s
 assert 'locmem' in s.EMAIL_BACKEND and 'redis' not in str(s.CACHES).lower(), 'isolation not active'
 assert 'prod' not in s.DATABASES['default']['NAME'], 'refusing: production database'
 s.MEDIA_ROOT = os.environ['KJ_TMP']
+from django.core.cache import cache
+from django.test.utils import setup_test_environment
+setup_test_environment(debug=s.DEBUG)   # lets a check read what a page was made of; e-mails stay in memory
+cache.set('usd_inr_exchange_rate', Decimal('84'), 3600)   # the rate the checks calculate with (own cache of this run)
 from django.contrib.auth.models import User
 from django.db import connection, transaction
 from apps.crm import models as crm
+from apps.globalapp.models import Country
 count = lambda: (User.objects.count(), crm.CrmCustomer.objects.count(), crm.CrmInquiry.objects.count(), crm.CrmOrder.objects.count(), crm.CrmServiceCase.objects.count())
 before = count()
 # nothing is ever committed here: what the website does after saving runs when the inner block that asked for it ends
@@ -46,6 +52,7 @@ transaction.Atomic.__exit__, transaction.on_commit = leave, on_commit
 source = compile(open(os.environ['KJ_FILE']).read(), 'check', 'exec')
 try:
     with transaction.atomic():
+        Country.objects.filter(name='United States').update(code='US')
         exec(source, {'__name__': 'check'})
         transaction.set_rollback(True)
 finally:
