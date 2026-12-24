@@ -14,6 +14,7 @@ servers, run by GitHub Actions.
 | Workflow | When | What it does |
 |---|---|---|
 | **Deploy** | dev: every 10 min (when `AUTO_DEPLOY` = `true`) and on demand · live: by hand only | Pulls the branch from the private code repository; backup → update code → packages if needed → system check → database update → reload apps → health check; automatic code rollback if unhealthy. |
+| **Release to live** | by hand only, after the owner approved it (`PREPARE LIVE`, then `DEPLOY LIVE`) | Step 1: backup and practice on a copy, the site does not change. Step 2: the release; goes back by itself when something is wrong. |
 | **Server logs report** | daily 07:00 IST and on demand | Traffic, errors, slow pages, app restarts, disk and memory (saved privately). |
 | **Uptime check** | every 15 min | Counts sites that do not answer; a failure e-mails the repository owner. |
 | **Live server snapshot** | by hand only (`SNAPSHOT LIVE`) | Backup and saves server-only code to a private branch. Does not change the running site. |

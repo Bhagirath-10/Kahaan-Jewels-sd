@@ -1,0 +1,56 @@
+# PRIVACY: this repository and its run logs are public. Jobs print only a one-line
+# OK / FAILED status. The full output is saved on the server and in the private code
+# repository (branch "ops-reports"); see scripts/private_run.sh.
+#
+# Release to the LIVE site, by hand only and only after the owner approved this release.
+#   step "prepare" (phrase PREPARE LIVE): backup, and practice on a copy; the site does not change
+#   step "release" (phrase DEPLOY LIVE):  the release; goes back by itself when something is wrong
+name: Release to live (by hand)
+
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        type: choice
+        options: [prepare, release]
+        default: prepare
+      expected:
+        description: "Version that runs on live now (first 8 characters)"
+        required: true
+      confirm:
+        description: "prepare: PREPARE LIVE | release: DEPLOY LIVE"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: { group: deploy-live, cancel-in-progress: false }
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    environment: SSH_HOST
+    steps:
+      - name: Confirmation phrase
+        env: { STEP: "${{ inputs.step }}", CONFIRM: "${{ inputs.confirm }}", EXPECTED: "${{ inputs.expected }}" }
+        run: |
+          case "$STEP:$CONFIRM" in "prepare:PREPARE LIVE"|"release:DEPLOY LIVE") ;; *) echo "::error::Refused: the confirmation phrase does not match."; exit 1;; esac
+          [[ "$EXPECTED" =~ ^[0-9a-f]{8}$ ]] || { echo "::error::Refused: version not valid."; exit 1; }
+      - uses: actions/checkout@v4
+      - name: Run (details saved privately)
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          HOST: ${{ secrets.SSH_HOST }}
+          USER_: ${{ secrets.SSH_USER }}
+          PORT: ${{ secrets.SSH_PORT || '22' }}
+          APP_DIR: ${{ secrets.APP_DIR }}
+          STEP: ${{ inputs.step }}
+          EXPECTED: ${{ inputs.expected }}
+          SITE: ${{ vars.HEALTH_HOST }}
+        run: |
+          bash scripts/ssh_setup.sh
+          bash scripts/run_remote.sh "live-$STEP" scripts/release_live.sh "$APP_DIR" "$EXPECTED" "$STEP" "$SITE"
+      - if: always()
+        run: rm -f ~/.ssh/id_deploy
