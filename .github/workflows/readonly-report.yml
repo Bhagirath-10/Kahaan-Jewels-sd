@@ -17,7 +17,7 @@ on:
       report:
         description: "Which report"
         type: choice
-        options: [sync-errors, server-state, release-preflight, dev-errors, shared-phones, dev-messaging, otp-results, mail-volume, dev-pages, dev-features, dev-features2, dev-features3, dev-features4, dev-features5, dev-features6, dev-features7, dev-features8, dev-private-files, dev-speed, offline-sales, certificate-numbers, update-overlap, ftp-files, live-errors, home-choice, live-preflight]
+        options: [sync-errors, server-state, release-preflight, dev-errors, shared-phones, dev-messaging, otp-results, mail-volume, dev-pages, dev-features, dev-features2, dev-features3, dev-features4, dev-features5, dev-features6, dev-features7, dev-features8, dev-private-files, dev-speed, dev-job, offline-sales, certificate-numbers, update-overlap, ftp-files, live-errors, home-choice, live-preflight]
         default: sync-errors
       days:
         description: "How many days back"
@@ -73,6 +73,7 @@ jobs:
             dev-features8) bash scripts/run_remote.sh "report-dev-features8" scripts/dev_features7.sh appointments cases_pages connections customer_page customer_service customers_merge files help inquiries inquiries_contact interest my_day night_b ;;
             dev-private-files) bash scripts/run_remote.sh "report-dev-private-files" scripts/dev_private_files.sh dev ;;
             dev-speed) bash scripts/run_remote.sh "report-dev-speed" scripts/dev_speed.sh kj-daily/2026-12-25-first-morning ;;
+            dev-job) bash scripts/run_remote.sh "report-dev-job" scripts/dev_speed.sh kj-daily/2026-12-25-rehearsal crm_job_rehearsal.py ;;
             release-preflight) bash scripts/run_remote.sh "report-release-preflight" scripts/report_release_preflight.sh "$APP_DIR" ;;
           esac
       - if: always()

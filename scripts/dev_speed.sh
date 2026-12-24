@@ -10,4 +10,4 @@ export EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend REDIS_HOST=12
        CELERY_BROKER_URL=memory:// CELERY_RESULT_BACKEND=cache+memory:// PYTHONWARNINGS=ignore
 echo "code $(git rev-parse --short HEAD) | $(uptime | sed 's/.*load/load/') | processors $(nproc)"
 git fetch -q origin "${1:-dev}" 2>/dev/null   # only the check is new; the installed code is not touched
-git show FETCH_HEAD:qa_tools/crm_speed.py | timeout 600 "$PY" manage.py shell 2>&1 | grep -E "^SPEED|Error" | cut -c1-220
+git show "FETCH_HEAD:qa_tools/${2:-crm_speed.py}" | timeout 600 "$PY" manage.py shell 2>&1 | grep -E "^SPEED|Error" | cut -c1-420
