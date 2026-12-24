@@ -24,7 +24,7 @@ def get(u,body=False):
         r=urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'Mozilla/5.0 (release check)'}),timeout=40); d=r.read(); return r.status,r.geturl(),d,time.time()-t
     except urllib.error.HTTPError as e: return e.code,u,b'',time.time()-t
     except Exception as e: return type(e).__name__,u,b'',time.time()-t
-pages=['/','/about-us/','/faqs/','/blogs/','/services/','/contact-us/','/login/','/register/','/diamonds/','/lab-grown-diamonds/','/jewellery/','/shipping-returns/','/return-policy/','/cart/','/sitemap.xml']
+pages=['/','/new-home/','/about-us/','/faqs/','/blogs/','/services/','/contact-us/','/login/','/register/','/diamonds/','/lab-grown-diamonds/','/jewellery/','/shipping-returns/','/return-policy/','/cart/','/sitemap.xml']
 assets={}; home=''
 for p in pages:
     c,u,d,t=get(B+p); h=d.decode('utf8','replace')
@@ -32,7 +32,7 @@ for p in pages:
     a=set(re.findall(r'''(?:src|href|poster)=["'](/(?:static|media)/[^"'?#]+)''',h))|set(re.findall(r'''url\(["']?(/(?:static|media)/[^"')?#]+)''',h))
     for x in a: assets.setdefault(x,p)
     print(f'{p} {c} {t:.1f}s {len(d)//1024}KB files {len(a)} header {"kjf-header" in h} footer {"kjf-ft" in h}'+('' if u==B+p else ' -> '+u.replace(B,'')))
-css=[x for x in assets if x.endswith('.css') and 'kj-figma' in x]
+css=[x for x in assets if x.endswith('.css') and ('kj-figma' in x or '/premium/' in x)]
 for x in css:
     c,u,d,t=get(B+x); s=d.decode('utf8','replace'); print('style file',x.split('/')[-1],c,len(d)//1024,'KB')
     for m in re.findall(r'''url\(["']?([^"')?#]+)''',s):
@@ -52,7 +52,7 @@ for host in os.environ.get('SITES','').split():
     if '.' not in host or host[0].isdigit(): continue
     def pub(x):
         o=subprocess.run(['curl','-sk','-o','/dev/null','-m','25','--resolve',host+':443:127.0.0.1','-w','%{http_code}','https://'+host+x],capture_output=True,text=True); return o.stdout or 'ERR'
-    with cf.ThreadPoolExecutor(4) as ex: rp=list(ex.map(lambda x:(x,pub(x)),['/','/login/','/jewellery/','/blogs/']+[x for x in assets if x.startswith('/static/')]))
+    with cf.ThreadPoolExecutor(4) as ex: rp=list(ex.map(lambda x:(x,pub(x)),['/','/new-home/','/login/','/jewellery/','/blogs/']+[x for x in assets if x.startswith('/static/')]))
     b2=[(x,c) for x,c in rp if c!='200']; print(host.split('.')[0]+'.…','checked',len(rp),'| failed',len(b2)); [print('  ',c,x) for x,c in b2[:15]]
 print('== parts of the home page that load a moment later')
 for n,u in sorted(set(re.findall(r'''data-([a-z-]*url)=["'](/[^"']+)''',home))):
