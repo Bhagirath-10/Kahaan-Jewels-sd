@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# DEVELOPMENT only: repeats the checks of the customer module that belong to the installed code. Every file runs inside
+# one database transaction that is rolled back; e-mails stay in memory, the cache is in memory, files go to a temporary folder.
+# Output: PASS / FAIL counts, names of failed checks and times only.
+set -uo pipefail
+APP_DIR="${KJ_APP_DIR:-$(pm2 jlist | python3 -c "
+import json,sys
+print(next((p['pm2_env'].get('pm_cwd','') for p in json.load(sys.stdin) if p['name'].endswith('-dev')),''))")}"
+[ -f "$APP_DIR/manage.py" ] || { echo "STOP: development folder not found"; exit 1; }
+cd "$APP_DIR"
+PY=python3; for c in venv/bin/python .venv/bin/python env/bin/python; do [ -x "$c" ] && PY="$c" && break; done
+export EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend REDIS_HOST=127.0.0.255 WHATSAPP_SECURITY_KEY= \
+       CELERY_BROKER_URL=memory:// CELERY_RESULT_BACKEND=cache+memory:// DJANGO_EXTRA_ALLOWED_HOSTS=testserver PYTHONWARNINGS=ignore PYTHONUNBUFFERED=1
+echo "development code: $(git rev-parse --short HEAD)"
+"$PY" manage.py migrate --check >/dev/null 2>&1 && echo "database structure: up to date" || echo "FAIL database structure is not up to date"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; bad=0
+# left out: automation (it works with several connections at once, which one transaction cannot undo)
+for name in ${KJ_FILES:-base inquiries_pages customers quotations orders_pages mirrors intake cases overview reports settings}; do
+  f="qa_tools/tests/d20261224_crm_$name.py"; [ -f "$f" ] || { echo "FAIL $name: not in the installed code"; bad=$((bad+1)); continue; }
+  t=$(date +%s)
+  KJ_FILE="$f" KJ_TMP="$T" timeout 400 nice -n 15 "$PY" manage.py shell > "$T/out" 2>&1 <<'PY'
+import os, sys
+from django.conf import settings as s
+assert 'locmem' in s.EMAIL_BACKEND and 'redis' not in str(s.CACHES).lower(), 'isolation not active'
+assert 'prod' not in s.DATABASES['default']['NAME'], 'refusing: production database'
+s.MEDIA_ROOT = os.environ['KJ_TMP']
+from django.contrib.auth.models import User
+from django.db import connection, transaction
+from apps.crm import models as crm
+count = lambda: (User.objects.count(), crm.CrmCustomer.objects.count(), crm.CrmInquiry.objects.count(), crm.CrmOrder.objects.count(), crm.CrmServiceCase.objects.count())
+before = count()
+# nothing is ever committed here: what the website does after saving runs when the inner block that asked for it ends
+real_exit, real_on_commit = transaction.Atomic.__exit__, transaction.on_commit
+def follow_up():
+    if connection.in_atomic_block and not connection.savepoint_ids and not connection.needs_rollback:
+        waiting, connection.run_on_commit = connection.run_on_commit, []
+        for _, do, forgiving in waiting:
+            try: do()
+            except Exception:
+                if not forgiving: raise
+def leave(self, *problem):
+    done = real_exit(self, *problem); follow_up(); return done
+def on_commit(do, using=None, robust=False):
+    real_on_commit(do, using, robust); follow_up()
+transaction.Atomic.__exit__, transaction.on_commit = leave, on_commit
+source = compile(open(os.environ['KJ_FILE']).read(), 'check', 'exec')
+try:
+    with transaction.atomic():
+        exec(source, {'__name__': 'check'})
+        transaction.set_rollback(True)
+finally:
+    print('UNCHANGED' if count() == before else 'CHANGED')
+PY
+  # counts of database questions are higher inside one large transaction: shown apart, not a problem
+  grep -E '^FAIL .*(queries|questions)' "$T/out" | sed 's/^FAIL/  count only:/' | cut -c1-160; sed -i -E '/^FAIL .*(queries|questions)/d' "$T/out"
+  p=$(grep -c '^PASS' "$T/out"); fl=$(grep -c '^FAIL' "$T/out"); tb=$(grep -c Traceback "$T/out"); same=$(grep -cx UNCHANGED "$T/out")
+  echo "$name: pass=$p fail=$fl stopped=$tb data-unchanged=$same $(( $(date +%s) - t ))s"
+  if [ "$fl" != 0 ] || [ "$tb" != 0 ] || [ "$p" = 0 ] || [ "$same" = 0 ]; then bad=$((bad+1)); grep '^FAIL' "$T/out" | head -6 | cut -c1-260; grep -E '^  File .*(apps/|check)|^[A-Za-z_.]+(Error|Exception|Exist)' "$T/out" | tail -8 | cut -c1-240; fi
+done
+echo "files with problems: $bad"
