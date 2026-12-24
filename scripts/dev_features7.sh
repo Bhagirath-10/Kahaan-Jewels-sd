@@ -33,6 +33,7 @@ from django.contrib.auth.models import User
 from django.db import connection, transaction
 from apps.crm import models as crm
 from apps.globalapp.models import Country
+from apps.payment.models import CurrencyRate
 count = lambda: (User.objects.count(), crm.CrmCustomer.objects.count(), crm.CrmInquiry.objects.count(), crm.CrmOrder.objects.count(), crm.CrmServiceCase.objects.count())
 before = count()
 # nothing is ever committed here: what the website does after saving runs when the inner block that asked for it ends
@@ -53,6 +54,7 @@ source = compile(open(os.environ['KJ_FILE']).read(), 'check', 'exec')
 try:
     with transaction.atomic():
         Country.objects.filter(name='United States').update(code='US')
+        CurrencyRate.objects.filter(source_currency='USD', target_currency='INR').update(rate=Decimal('84'))
         exec(source, {'__name__': 'check'})
         transaction.set_rollback(True)
 finally:
@@ -65,3 +67,9 @@ PY
   if [ "$fl" != 0 ] || [ "$tb" != 0 ] || [ "$p" = 0 ] || [ "$same" = 0 ]; then bad=$((bad+1)); grep '^FAIL' "$T/out" | head -6 | cut -c1-260; grep -E '^  File .*(apps/|check)|^[A-Za-z_.]+(Error|Exception|Exist)' "$T/out" | tail -8 | cut -c1-240; fi
 done
 echo "files with problems: $bad"
+echo "== last run of the timed job (nothing is started here)"
+nice -n 15 "$PY" manage.py shell 2>/dev/null <<'PY' | grep '^job'
+from apps.crm.models.setup import CrmJobState
+row = CrmJobState.objects.filter(pk=1).values('started_using_at', 'last_run_at', 'morning_on').first()
+print('job', row)
+PY
