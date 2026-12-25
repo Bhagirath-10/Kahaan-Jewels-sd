@@ -15,8 +15,14 @@ export EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend REDIS_HOST=12
 echo "development code: $(git rev-parse --short HEAD)"
 "$PY" manage.py migrate --check >/dev/null 2>&1 && echo "database structure: up to date" || echo "FAIL database structure is not up to date"
 [ $# -gt 0 ] && KJ_FILES="$*"   # other checks than the first ten
-# "each:x" stands for all checks whose name begins with x
-case "${KJ_FILES:-}" in each:*) KJ_FILES=$(ls qa_tools/tests/d*_"${KJ_FILES#each:}"*.py 2>/dev/null | sed -E 's#.*/d[0-9]+_##; s#\.py$##' | tr '\n' ' '); [ -n "$KJ_FILES" ] || { echo "STOP: no such checks in the installed code"; exit 1; } ;; esac
+# "each:x" stands for all checks whose name begins with x. Checks that work with several connections at once are left out:
+# what another connection saves is not undone here (they belong to the full test run).
+case "${KJ_FILES:-}" in each:*)
+  all=$(ls qa_tools/tests/d*_"${KJ_FILES#each:}"*.py 2>/dev/null); [ -n "$all" ] || { echo "STOP: no such checks in the installed code"; exit 1; }
+  names() { sed -E 's#.*/d[0-9]+_##; s#\.py$##' | tr '\n' ' '; }
+  echo "left out (several connections at once): $(grep -lE 'Thread' $all | names)"
+  KJ_FILES=$(grep -LE 'Thread' $all | names) ;;
+esac
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; bad=0
 # left out: automation (it works with several connections at once, which one transaction cannot undo)
 for name in ${KJ_FILES:-base inquiries_pages customers quotations orders_pages mirrors intake cases overview reports settings}; do
@@ -64,7 +70,7 @@ try:
         # the accounts the checks sign in with exist only inside this transaction, with a password nobody knows
         accounts = re.sub(r"(?m)^PW = .*$", f"PW = {secrets.token_urlsafe(24)!r}", open('qa_tools/seed.py').read())
         with contextlib.redirect_stdout(io.StringIO()): exec(compile(accounts, 'accounts', 'exec'), {'__name__': 'accounts'})
-        exec(source, {'__name__': 'check'})
+        exec(source, {'__name__': 'check', '__file__': os.path.abspath(os.environ['KJ_FILE'])})
         transaction.set_rollback(True)
 finally:
     print('UNCHANGED' if count() == before else 'CHANGED')
