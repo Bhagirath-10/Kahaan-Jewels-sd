@@ -15,6 +15,8 @@ export EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend REDIS_HOST=12
 echo "development code: $(git rev-parse --short HEAD)"
 "$PY" manage.py migrate --check >/dev/null 2>&1 && echo "database structure: up to date" || echo "FAIL database structure is not up to date"
 [ $# -gt 0 ] && KJ_FILES="$*"   # other checks than the first ten
+# "each:x" stands for all checks whose name begins with x
+case "${KJ_FILES:-}" in each:*) KJ_FILES=$(ls qa_tools/tests/d*_"${KJ_FILES#each:}"*.py 2>/dev/null | sed -E 's#.*/d[0-9]+_##; s#\.py$##' | tr '\n' ' '); [ -n "$KJ_FILES" ] || { echo "STOP: no such checks in the installed code"; exit 1; } ;; esac
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; bad=0
 # left out: automation (it works with several connections at once, which one transaction cannot undo)
 for name in ${KJ_FILES:-base inquiries_pages customers quotations orders_pages mirrors intake cases overview reports settings}; do
