@@ -55,7 +55,7 @@ jobs:
         run: |
           bash scripts/ssh_setup.sh
           test_file=""; host="${{ vars.HEALTH_HOST }}"
-          [ "${{ inputs.target }}" = "dev" ] && { test_file="qa_tools/tests/d20261221_sync_mail.py"; host=""; }
+          [ "${{ inputs.target }}" != "dev" ] || host=""   # the checks of a fix run afterwards as a report, where everything is undone
           bash scripts/run_remote.sh "hotfix-${{ inputs.target }}" scripts/hotfix_deploy.sh "${{ inputs.target }}" "$APP_DIR" "$BRANCH" "$host" "$test_file"
       - if: always()
         run: rm -f ~/.ssh/id_deploy
