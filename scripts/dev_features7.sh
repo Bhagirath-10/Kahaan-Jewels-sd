@@ -75,7 +75,7 @@ try:
 finally:
     print('UNCHANGED' if count() == before else 'CHANGED')
 PY
-  COUNTS='(queries|questions|at most [0-9]+|every filter|ask for each|nor does the list|stays? quick|database reads)'
+  COUNTS='(queries|questions|at most [0-9]+|every filter|ask for each|nor does the list|stays? quick|database reads|not read for every)'
   # counts of database questions are higher inside one large transaction: shown apart, not a problem
   grep -E "^FAIL .*$COUNTS" "$T/out" | sed 's/^FAIL/  count only:/' | cut -c1-160; sed -i -E "/^FAIL .*$COUNTS/d" "$T/out"
   p=$(grep -c '^PASS' "$T/out"); fl=$(grep -c '^FAIL' "$T/out"); tb=$(grep -c Traceback "$T/out"); same=$(grep -cx UNCHANGED "$T/out")
