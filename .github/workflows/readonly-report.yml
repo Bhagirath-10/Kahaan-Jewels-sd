@@ -17,7 +17,7 @@ on:
       report:
         description: "Which report"
         type: choice
-        options: [sync-errors, saved-commands, server-state, release-preflight, dev-errors, shared-phones, dev-messaging, otp-results, mail-volume, dev-pages, dev-features, dev-features2, dev-features3, dev-features4, dev-features5, dev-features6, dev-features7, dev-features8, dev-private-files, dev-speed, dev-job, dev-unused-files, dev-features9, dev-features10, dev-features11, dev-features12, dev-features13, dev-features14, dev-features15, dev-features16, dev-features17, dev-features18, dev-features19, offline-sales, certificate-numbers, update-overlap, ftp-files, live-errors, home-choice, live-preflight, time-names]
+        options: [sync-errors, saved-commands, server-state, release-preflight, dev-errors, shared-phones, dev-messaging, otp-results, mail-volume, dev-pages, dev-features, dev-features2, dev-features3, dev-features4, dev-features5, dev-features6, dev-features7, dev-features8, dev-private-files, dev-speed, dev-job, dev-unused-files, dev-features9, dev-features10, dev-features11, dev-features12, dev-features13, dev-features14, dev-features15, dev-features16, dev-features17, dev-features18, dev-features19, dev-features20, offline-sales, certificate-numbers, update-overlap, ftp-files, live-errors, home-choice, live-preflight, time-names]
         default: sync-errors
       days:
         description: "How many days back"
@@ -85,6 +85,7 @@ jobs:
             dev-features17) bash scripts/run_remote.sh "report-dev-features17" scripts/dev_features7.sh each:crm_d_ ;;
             dev-features18) bash scripts/run_remote.sh "report-dev-features18" scripts/dev_features7.sh each:crm_e_ ;;
             dev-features19) bash scripts/run_remote.sh "report-dev-features19" scripts/dev_features7.sh date_searches ;;
+            dev-features20) bash scripts/run_remote.sh "report-dev-features20" scripts/dev_features7.sh crm_karigar_making crm_karigar_pay crm_orders_pages crm_c_materials ;;
             dev-private-files) bash scripts/run_remote.sh "report-dev-private-files" scripts/dev_private_files.sh dev ;;
             dev-speed) bash scripts/run_remote.sh "report-dev-speed" scripts/dev_speed.sh dev ;;
             dev-job) bash scripts/run_remote.sh "report-dev-job" scripts/dev_speed.sh dev crm_job_rehearsal.py ;;
