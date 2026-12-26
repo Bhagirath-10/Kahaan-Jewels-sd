@@ -47,5 +47,13 @@ if recent:
     print('oldest', datetime.fromtimestamp(min(recent)).date(), 'newest', datetime.fromtimestamp(max(recent)).date())
 for d in detail[:40]:
     print('-', *d)
+# folders without any real stock file: after the correction these updates ask for a new upload
+bare = [f for f in folders.values() if f[1] and len(f[1]) == len(f[2])]
+week = timezone.now() - timedelta(days=7)
+print('folders with working copies only', len(bare))
+for f in bare[:40]:
+    logs = BulkUploadLog.objects.filter(supplier_id=f[3], upload_source='ftp', created_at__gte=week)
+    print('-', f[3], 'copies', len(f[1]), 'newest', datetime.fromtimestamp(max(map(os.path.getmtime, f[1]))).date(),
+          'longest name', max(len(os.path.basename(x)) for x in f[1]), 'runs 7 days', dict(Counter(logs.values_list('status', flat=True))))
 PYEOF
 done

@@ -119,6 +119,11 @@ log "code now at ${NEXT:0:8}"
 
 # 5. check and reload
 "$PY" manage.py check >/dev/null 2>&1 || { log "system check failed"; false; }
+# a hotfix can bring its own small database step (the backup above was made before it)
+if grep -qE '/management/commands/hotfix_step\.py$' <<< "$(tr ' ' '\n' <<< "$CHANGED")"; then
+  "$PY" manage.py hotfix_step >/dev/null 2>&1 || { log "the database step of the hotfix failed"; false; }
+  log "database step of the hotfix done"
+fi
 reload_apps
 sleep 5
 healthy || { log "site unhealthy after reload"; false; }
