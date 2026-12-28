@@ -37,6 +37,12 @@ def run():
         print(f'KJ    with NET RATE as the price per carat {right} of these rows are right; {other} rows also have another problem')
         for r in rows.order_by('row_number')[:4]:
             print('KJ    left out:', {a: b for a, b in (r.raw_data or {}).items() if word.search(str(a))}, '|', [i.get('message') for i in (r.error_details or [])][:3])
+        gaps = [abs(float(d['price_per_carat_usd_supplier']) * float(d['carat']) - float(d['price_usd_supplier'])) / float(d['price_usd_supplier']) * 100
+                for d in model.objects.filter(supplier_id=log.supplier_id).values('price_per_carat_usd_supplier', 'carat', 'price_usd_supplier')
+                if d['price_per_carat_usd_supplier'] and d['carat'] and d['price_usd_supplier']]
+        print(f'KJ    saved stones {len(gaps)}: per carat x weight is the total for {sum(g <= 1 for g in gaps)}, biggest difference {max(gaps, default=0):.2f} %')
+        for r in BulkUploadLog.objects.filter(supplier_id=log.supplier_id, diamond_type=log.diamond_type, created_at__gte=timezone.now() - timedelta(days=16)).order_by('pk').values_list('created_at', 'status', 'stock_added', 'stock_removed'):
+            print(f'KJ    run {r[0]:%d %b %H:%M} {r[1]} new {r[2]} removed {r[3]}')
         for d in model.objects.filter(supplier_id=log.supplier_id).order_by('-updated_at')[:6]:
             print('KJ    saved:', {f.name: str(getattr(d, f.name)) for f in d._meta.fields if re.search(r'price|weight|discount|rap', f.name) and 'id' not in f.name})
         history = []
