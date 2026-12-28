@@ -8,7 +8,9 @@ PY=python3; for c in venv/bin/python .venv/bin/python env/bin/python; do [ -x "$
 echo "## Prices refused in stock lists (folder runs $(git rev-parse --short=8 HEAD))"
 "$PY" manage.py shell 2>&1 <<'PYEOF' | grep -E "^KJ|Error" || true
 import collections, re
+from datetime import timedelta
 from django.db.models import Count
+from django.utils import timezone
 def run():
     from apps.bulkupload.models import BulkUploadLog, BulkUploadStaging, ScheduledUpload
     from apps.naturaldiamond.models import NaturalDiamond
@@ -17,7 +19,7 @@ def run():
     names = dict(Supplier.objects.values_list('pk', 'company_name'))
     models = {'ND': NaturalDiamond, 'LGD': LabGrownDiamond}
     word = re.compile(r'price|rate|amount|value|disc|rap|weight|carat|cts|total|net|stock', re.I)
-    lost = {r['upload_log_id']: r['k'] for r in BulkUploadStaging.objects.filter(upload_log__is_current=True, upload_log__created_at__year=2026, upload_log__created_at__month=12).values('upload_log_id').annotate(k=Count('pk')).order_by()}
+    lost = {r['upload_log_id']: r['k'] for r in BulkUploadStaging.objects.filter(upload_log__is_current=True, upload_log__created_at__gte=timezone.now() - timedelta(days=30)).values('upload_log_id').annotate(k=Count('pk')).order_by()}
     for pk, k in sorted(lost.items(), key=lambda x: -x[1]):
         log = BulkUploadLog.objects.get(pk=pk); model = models[log.diamond_type]
         rows = BulkUploadStaging.objects.filter(upload_log=log)
