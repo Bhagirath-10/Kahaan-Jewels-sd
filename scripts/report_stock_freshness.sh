@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Read-only: how fresh is the stock on sale, and how many mails did the stock reminders send?
+#   report_stock_freshness.sh APP_DIR
+# Only counts are read from the database; nothing is changed and no outside address is asked.
+set -euo pipefail
+cd "$1"
+PY=python3; for c in venv/bin/python .venv/bin/python env/bin/python; do [ -x "$c" ] && PY="$c" && break; done
+echo "## Stock freshness and stock mails (folder runs $(git rev-parse --short=8 HEAD))"
+"$PY" manage.py shell 2>&1 <<'PYEOF' | grep -E "^KJ|Error" || true
+import collections
+from datetime import timedelta
+from django.db.models import Count, Max, Min, Q
+from django.utils import timezone
+def run():
+    from apps.bulkupload.models import ScheduledUpload, BulkUploadLog
+    from apps.naturaldiamond.models import NaturalDiamond
+    from apps.labgrowndiamond.models import LabGrownDiamond
+    from apps.mails_notifications.models import EmailLog, SupplierZeroStockFollowup, AdminMailSetting
+    from apps.usermanagement.models import Supplier
+    now = timezone.now()
+    names = dict(Supplier.objects.values_list('pk', 'company_name'))
+    models = {'ND': NaturalDiamond, 'LGD': LabGrownDiamond}
+    plans = collections.defaultdict(list)
+    for s in ScheduledUpload.objects.filter(is_active=True).only('pk', 'supplier_id', 'diamond_type', 'upload_source', 'created_at', 'last_run_at'):
+        plans[(s.supplier_id, s.diamond_type)].append(s)
+    good = {(r['supplier_id'], r['diamond_type']): r['last'] for r in BulkUploadLog.objects.filter(status__in=('SUCCESS', 'PARTIAL_SUCCESS')).values('supplier_id', 'diamond_type').annotate(last=Max('created_at'))}
+    for kind, model in models.items():
+        live = model.objects.filter(is_approved=True, availability='YES')
+        rows = {r['supplier_id']: r for r in live.values('supplier_id').annotate(n=Count('pk'), old=Min('updated_at'), new=Max('updated_at'),
+                 d3=Count('pk', filter=Q(updated_at__lt=now - timedelta(days=3))), d30=Count('pk', filter=Q(updated_at__lt=now - timedelta(days=30))))}
+        groups = collections.defaultdict(lambda: [0, 0, 0, 0])
+        for sid, r in rows.items():
+            srcs = {s.upload_source for s in plans.get((sid, kind), [])}
+            g = 'link (API/Google Sheet)' if srcs & {'api', 'googlesheet'} else 'file (FTP)' if srcs else 'no automatic update'
+            for i, v in enumerate((1, r['n'], r['d3'], r['d30'])): groups[g][i] += v
+        for g, (a, b, c, d) in sorted(groups.items()):
+            print(f'KJ {kind} {g}: {a} suppliers, {b} stones on sale, not refreshed for 3+ days: {c}, for 30+ days: {d}')
+        for (sid, k), ss in sorted(plans.items()):
+            if k != kind: continue
+            srcs = sorted({s.upload_source for s in ss}); r = rows.get(sid); last = good.get((sid, kind))
+            days = (now - last).days if last else None
+            if set(srcs) & {'api', 'googlesheet'} and r and (r['d3'] or days is None or days > 2):
+                print(f"KJ   link not fresh: {names.get(sid)} | {kind} | {srcs} | on sale {r['n']} | old 3+ {r['d3']} | old 30+ {r['d30']} | last good update {days} days ago | oldest {r['old']:%d %b %Y}")
+            if not r and not model.objects.filter(supplier_id=sid).exists():
+                print(f"KJ   no stock but update still on: {names.get(sid)} | {kind} | {srcs} | {len(ss)} updates | last good {days} days ago")
+    print('KJ mails of the last 14 days:')
+    since = now - timedelta(days=14)
+    for r in EmailLog.objects.filter(created_at__gte=since, email_type__in=('SUPPLIER_ZERO_STOCK_FOLLOWUP', 'STOCK_SYNC_ERROR', 'STOCK_SYNC_ERROR_ADMIN', 'SUPPLIER_STOCK_REMINDER', 'STOCK_SYNC_SUCCESS')).values('email_type', 'status').annotate(n=Count('pk'), p=Count('recipient_email', distinct=True)).order_by('email_type'):
+        print(f"KJ   {r['email_type']} {r['status']}: {r['n']} mails to {r['p']} people")
+    owner = {}
+    for sid, mail in Supplier.objects.exclude(userprofile__user__email='').values_list('pk', 'userprofile__user__email'):
+        owner.setdefault((mail or '').lower(), []).append(sid)
+    for t in ('SUPPLIER_ZERO_STOCK_FOLLOWUP', 'STOCK_SYNC_ERROR'):
+        for r in EmailLog.objects.filter(created_at__gte=since, email_type=t, status='SENT').values('recipient_email').annotate(n=Count('pk'), last=Max('created_at')).order_by('-n')[:25]:
+            for sid in owner.get((r['recipient_email'] or '').lower(), [None]):
+                have = {k: m.objects.filter(supplier_id=sid).count() for k, m in models.items()} if sid else {}
+                on = {k: len(v) for (x, k), v in plans.items() if x == sid}
+                bad = BulkUploadLog.objects.filter(supplier_id=sid, status='ERROR').order_by('-pk').values_list('errors', flat=True).first() if sid else ''
+                print(f"KJ   {t}: {r['n']} mails | {names.get(sid)} | last {r['last']:%d %b %H:%M} | stones in the account {have} | updates on {on} | newest problem: {str(bad)[-170:]}")
+    f = SupplierZeroStockFollowup.objects
+    print('KJ reminder series:', f.count(), 'suppliers;', 'answered:', f.exclude(supplier_response='').exclude(supplier_response=None).count(), '; longest rounds:', list(f.order_by('-cycle_count').values_list('cycle_count', flat=True)[:12]))
+    for x in f.select_related('supplier').order_by('-cycle_count')[:15]:
+        sid = x.supplier_id; before = BulkUploadLog.objects.filter(supplier_id=sid, status__in=('SUCCESS', 'PARTIAL_SUCCESS')).count()
+        print(f"KJ   {names.get(sid)} | no stock since {x.zero_stock_since:%d %b %Y} | round {x.cycle_count} | had good uploads before: {before} | updates still on: {sum(len(v) for (s, k), v in plans.items() if s == sid)}")
+    print('KJ setting:', list(AdminMailSetting.objects.filter(email_type__in=('SUPPLIER_ZERO_STOCK_FOLLOWUP', 'STOCK_SYNC_ERROR')).values()))
+run()
+PYEOF
