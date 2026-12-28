@@ -1,0 +1,59 @@
+# PRIVACY: this repository and its run logs are public. Jobs print only a
+# one-line OK / FAILED status; the full output is saved privately (scripts/private_run.sh).
+#
+# Automatic stock updates that read the price before discount as the price per carat.
+# "look" only reads. "apply" needs the confirmation phrase and the number of updates that
+# "look" named; it saves a database backup first (production rules, AGENTS.md §3).
+name: Price column of stock updates
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "look = read only"
+        type: choice
+        options: [look, apply]
+        default: look
+      count:
+        description: "For apply: how many updates must be found"
+        default: "0"
+      confirm:
+        description: "For apply: type CHANGE LIVE"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency: { group: hotfix, cancel-in-progress: false }
+
+jobs:
+  price-column:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: SSH_HOST
+    steps:
+      - name: Checks
+        env:
+          MODE: ${{ inputs.mode }}
+          COUNT: ${{ inputs.count }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          case "$COUNT" in ''|*[!0-9]*) echo "::error::The count must be a number."; exit 1;; esac
+          if [ "$MODE" = "apply" ] && [ "$CONFIRM" != "CHANGE LIVE" ]; then
+            echo "::error::Refused: type CHANGE LIVE in the confirm box."; exit 1; fi
+      - uses: actions/checkout@v4
+      - name: Run (details saved privately)
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          HOST: ${{ secrets.SSH_HOST }}
+          USER_: ${{ secrets.SSH_USER }}
+          PORT: ${{ secrets.SSH_PORT || '22' }}
+          APP_DIR: ${{ secrets.APP_DIR }}
+          MODE: ${{ inputs.mode }}
+          COUNT: ${{ inputs.count }}
+        run: |
+          bash scripts/ssh_setup.sh
+          bash scripts/run_remote.sh "price-column-$MODE" scripts/price_column.sh "$APP_DIR" "$MODE" "$COUNT"
+      - if: always()
+        run: rm -f ~/.ssh/id_deploy
