@@ -4,6 +4,8 @@
 #
 # Release to the LIVE site, by hand only and only after the owner approved this release.
 #   step "prepare" (phrase PREPARE LIVE): backup, and practice on a copy; the site does not change
+#   step "database" (phrase UPDATE LIVE DATABASE): backup, additions to the database, read-only check of the
+#        changed pages; the old version keeps running
 #   step "release" (phrase DEPLOY LIVE):  the release; goes back by itself when something is wrong
 name: Release to live (by hand)
 
@@ -12,7 +14,7 @@ on:
     inputs:
       step:
         type: choice
-        options: [prepare, release]
+        options: [prepare, database, release]
         default: prepare
       expected:
         description: "Version that runs on live now (first 8 characters)"
@@ -22,7 +24,7 @@ on:
         required: false
         default: ""
       confirm:
-        description: "prepare: PREPARE LIVE | release: DEPLOY LIVE"
+        description: "prepare: PREPARE LIVE | database: UPDATE LIVE DATABASE | release: DEPLOY LIVE"
         required: true
 
 permissions:
@@ -39,7 +41,7 @@ jobs:
       - name: Confirmation phrase
         env: { STEP: "${{ inputs.step }}", CONFIRM: "${{ inputs.confirm }}", EXPECTED: "${{ inputs.expected }}", BRANCH: "${{ inputs.branch }}" }
         run: |
-          case "$STEP:$CONFIRM" in "prepare:PREPARE LIVE"|"release:DEPLOY LIVE") ;; *) echo "::error::Refused: the confirmation phrase does not match."; exit 1;; esac
+          case "$STEP:$CONFIRM" in "prepare:PREPARE LIVE"|"database:UPDATE LIVE DATABASE"|"release:DEPLOY LIVE") ;; *) echo "::error::Refused: the confirmation phrase does not match."; exit 1;; esac
           [[ -z "$BRANCH" || "$BRANCH" =~ ^hotfix/[a-z0-9-]{3,60}$ ]] || { echo "::error::Refused: branch not allowed."; exit 1; }
           [[ "$EXPECTED" =~ ^[0-9a-f]{8}$ ]] || { echo "::error::Refused: version not valid."; exit 1; }
       - uses: actions/checkout@v4
