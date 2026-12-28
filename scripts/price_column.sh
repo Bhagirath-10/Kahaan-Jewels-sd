@@ -55,6 +55,18 @@ def run():
         print(f'KJ {u.supplier.company_name} | {u.diamond_type} | refused rows {len(rows)}, with {RIGHT} right {fits} of {known} | saved, on sale, waiting for approval {stones(u)} | new stones go on sale at once: {supplier_can_auto_approve(u.supplier)} | next run {u.next_run_at} | {"CHOSEN" if good else "left alone"}')
         if good: chosen.append(u)
     print(f'KJ chosen {len(chosen)}')
+    if os.environ['KJ_MODE'] == 'look':
+        # updates that already read the net price: are the saved prices right, and what is not on sale
+        from collections import Counter
+        for u in ScheduledUpload.objects.filter(is_active=True, upload_source='api').select_related('supplier'):
+            if (u.field_mapping or {}).get(PRICE) != RIGHT: continue
+            rows = list(models[u.diamond_type].objects.filter(supplier_id=u.supplier_id).values('availability', 'carat', PRICE, 'price_usd_supplier', 'price_usd', 'updated_at'))
+            full = [r for r in rows if r['carat'] and r[PRICE] and r['price_usd_supplier']]
+            right = sum(abs(float(r[PRICE]) * float(r['carat']) - float(r['price_usd_supplier'])) <= max(0.01 * float(r['price_usd_supplier']), 0.05) for r in full)
+            below = sum(float(r['price_usd'] or 0) < float(r['price_usd_supplier']) for r in full)
+            print(f"KJ {u.supplier.company_name} | {u.diamond_type} | {Counter(r['availability'] for r in rows)} | price per carat x weight is the total for {right} of {len(rows)} | buyer price missing or below the supplier price {below} | next run {u.next_run_at}")
+            for log in BulkUploadLog.objects.filter(supplier_id=u.supplier_id, diamond_type=u.diamond_type).order_by('-pk')[:2]:
+                print(f'KJ    run {log.created_at:%d %b %H:%M} {log.status} new {log.stock_added} removed {log.stock_removed} problems {len(log.errors or [])}', Counter(str(e.get('column') or e.get('field')) if isinstance(e, dict) else str(e)[:40] for e in (log.errors or [])).most_common(4))
     if os.environ['KJ_MODE'] != 'apply': return
     if len(chosen) != int(os.environ['KJ_COUNT']):
         print('KJ another number of updates than expected; nothing changed'); return
