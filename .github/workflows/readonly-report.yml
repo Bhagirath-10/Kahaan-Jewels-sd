@@ -17,10 +17,10 @@ on:
       report:
         description: "Which report"
         type: choice
-        options: [sync-errors, saved-commands, server-state, release-preflight, dev-errors, shared-phones, dev-messaging, otp-results, mail-volume, dev-pages, dev-features, dev-features2, dev-features3, dev-features4, dev-features5, dev-features6, dev-features7, dev-features8, dev-private-files, dev-speed, dev-job, dev-unused-files, dev-features9, dev-features10, dev-features11, dev-features12, dev-features13, dev-features14, dev-features15, dev-features16, dev-features17, dev-features18, dev-features19, dev-features20, offline-sales, certificate-numbers, update-overlap, ftp-files, live-errors, home-choice, live-preflight, time-names, stock-freshness]
+        options: [sync-errors, saved-commands, server-state, release-preflight, dev-errors, shared-phones, dev-messaging, otp-results, mail-volume, dev-pages, dev-features, dev-features2, dev-features3, dev-features4, dev-features5, dev-features6, dev-features7, dev-features8, dev-private-files, dev-speed, dev-job, dev-unused-files, dev-features9, dev-features10, dev-features11, dev-features12, dev-features13, dev-features14, dev-features15, dev-features16, dev-features17, dev-features18, dev-features19, dev-features20, offline-sales, certificate-numbers, update-overlap, ftp-files, live-errors, home-choice, live-preflight, time-names, stock-freshness, stock-gap]
         default: sync-errors
       days:
-        description: "How many days back"
+        description: "How many days back (stock-gap: how many stones)"
         default: "7"
 
 permissions:
@@ -64,6 +64,7 @@ jobs:
             live-errors) bash scripts/run_remote.sh "report-live-errors" scripts/report_live_errors.sh ;;
             time-names) bash scripts/run_remote.sh "report-time-names" scripts/report_time_names.sh ;;
             stock-freshness) bash scripts/run_remote.sh "report-stock-freshness" scripts/report_stock_freshness.sh "$APP_DIR" ;;
+            stock-gap) bash scripts/run_remote.sh "report-stock-gap" scripts/report_stock_gap.sh "$APP_DIR" "$DAYS" ;;
             home-choice) bash scripts/run_remote.sh "report-home-choice" scripts/report_home_choice.sh ;;
             dev-pages) bash scripts/run_remote.sh "report-dev-pages" scripts/report_dev_pages.sh ;;
             dev-features) bash scripts/run_remote.sh "report-dev-features" scripts/dev_features.sh ;;
