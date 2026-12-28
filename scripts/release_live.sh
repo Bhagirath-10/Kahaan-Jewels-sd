@@ -142,7 +142,7 @@ PY
 # opens the pages of that folder's version with the database CHECK_DB. READ_ONLY=1: the database refuses every
 # change of this check, and only the pages of the four points and the main pages are opened (CHECK_PAGES)
 open_pages() { # FOLDER [LIST OF "who address"]
-  (cd "$1" && ONLY="${2:-}" DATABASE_NAME="$CHECK_DB" KJ_READ_ONLY="${READ_ONLY:-}" KJ_PAGES="${CHECK_PAGES:-}" CACHE_KEY_PREFIX=kj-practice REDIS_CACHE_DB=3 KJ_RUN_TASKS_IN_PROCESS=True EMAIL_BACKEND=django.core.mail.backends.dummy.EmailBackend \
+  (cd "$1" && ONLY="${2:-}" DATABASE_NAME="$CHECK_DB" KJ_READ_ONLY="${READ_ONLY:-}" KJ_PAGES="${CHECK_PAGES:-}" REDIS_PORT=1 CACHE_KEY_PREFIX=kj-practice REDIS_CACHE_DB=3 KJ_RUN_TASKS_IN_PROCESS=True EMAIL_BACKEND=django.core.mail.backends.dummy.EmailBackend \
      WHATSAPP_API_URL=http://127.0.0.1:9/ HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 FTP_ROOT_DIR="$T/ftp" WANT="$CHECK_DB" timeout 2400 nice -n 19 "$PY" manage.py shell 2>"$T/.pages") <<'PY'
 import logging, os, re, time, traceback
 logging.disable(logging.CRITICAL)
@@ -177,7 +177,8 @@ if READ_ONLY:
     print('   the database refuses changes of this check: yes')
     s.SESSION_ENGINE = 'django.contrib.sessions.backends.signed_cookies'  # the sign-in stays in this check
 k = connection.cursor(); k.execute('select database()'); assert k.fetchone()[0] == os.environ['WANT']
-assert 'dummy' in s.EMAIL_BACKEND and s.CACHES['default'].get('KEY_PREFIX') != 'kahaan'
+# no mails, not the shared cache, no job for the workers of the site
+assert 'dummy' in s.EMAIL_BACKEND and s.CACHES['default'].get('KEY_PREFIX') != 'kahaan' and s.CELERY_TASK_ALWAYS_EAGER
 # this copy has no collected css and pictures; the release itself makes and checks them
 s.STORAGES = {**s.STORAGES, 'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}}
 SKIP = re.compile(r'delete|remove|logout|approve|reject|toggle|switch|activate|clear|reset|send|purge|cancel|revoke|mark|bulk|sync|run|trigger|generate|export|download|block|convert|accept|decline|close|reopen|archive|restore|test|otp|refresh|import|fetch-rate|impersonat', re.I)
@@ -263,6 +264,7 @@ fi
 
 if [ "$MODE" = database ]; then
   [ -n "$BRANCH" ] || fail "this step is only for one prepared branch"
+  if [ "$PLAN" != 0 ]; then
   D="$BK/livedb-$TS-before-database.sql.gz"; S0=$SECONDS; dump "$D" || fail "database backup failed; nothing changed"
   log "database backup complete: $(du -h "$D" | cut -f1) in $((SECONDS-S0)) s"
   wait_uploads
@@ -278,6 +280,7 @@ if [ "$MODE" = database ]; then
   healthy || { log "the old version does not answer"; false; }
   for u in / /natural-diamonds/ /labgrown-diamonds/ /login/; do c=$(code_of "$u"); echo "  old version $u $c"; case "$c" in 5*|000) false;; esac; done
   trap 'log "STOP: command failed at line $LINENO"' ERR
+  else log "the database is up to date already; only the page check runs"; fi
   CHECK_DB="$KJ_DN"; READ_ONLY=1
   CHECK_PAGES='^/($|natural-diamonds|labgrown-diamonds|lab-grown-diamonds|add-bulk|add-single|bulk-uploads|field-mapping|cart|wishlist|checkout|e-bid|availability|stock-performance|supplier-dashboard|dashboard/?$|dashboard/(availability|my-)|supplier/|kahaanadmin/(schedulers|stock-freshness|natural-diamonds|lab-?grown-diamonds|new-(natural|labgrown)|settings/inventory|mail-settings|email-(formats|logs)|e-bids|suppliers?/?$|manual-stock|dashboard|orders))'
   log "opening the changed pages of the new version with the live data, read only"
