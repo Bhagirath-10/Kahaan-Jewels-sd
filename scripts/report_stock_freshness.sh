@@ -66,6 +66,26 @@ def run():
     print('KJ suppliers who deleted stock in the last 90 days:')
     for x in Notification.objects.filter(created_at__gte=now - timedelta(days=90), is_admin_notification=True, message__icontains='delet').filter(Q(title__icontains='bulk') | Q(message__icontains='diamonds')).order_by('-pk')[:40]:
         print('KJ  ', f'{x.created_at:%d %b %H:%M}', x.title[:70], '|', x.message[:170].replace(chr(10), ' '))
+    from apps.bulkupload.models import BulkUploadStaging
+    print('KJ updates that only add (never remove):')
+    for u in ScheduledUpload.objects.filter(is_active=True).exclude(action='replace'):
+        m = models[u.diamond_type]; mine = m.objects.filter(supplier_id=u.supplier_id, availability='YES')
+        old = set(mine.filter(updated_at__lt=now - timedelta(days=3)).values_list('supplier_stock_no', flat=True))
+        wait = BulkUploadStaging.objects.filter(supplier_id=u.supplier_id, diamond_type=u.diamond_type)
+        text = ' '.join(str(x.__dict__) for x in wait.order_by('-pk')[:400])
+        last = BulkUploadLog.objects.filter(supplier_id=u.supplier_id).order_by('-pk').first()
+        print('KJ  ', names.get(u.supplier_id), u.upload_source, u.frequency, u.action, '| on sale', mine.count(), '| not in the list for 3+ days', len(old), '| of these waiting with a problem', sum(1 for x in old if x and f"'{x}'" in text), '| waiting rows', wait.count(), '| last run', last and {k: v for k, v in last.__dict__.items() if k in ('status', 'stock_added', 'stock_removed', 'total_records', 'successful_records', 'failed_records', 'created_at')})
+        print('KJ   runs per day:', BulkUploadLog.objects.filter(supplier_id=u.supplier_id, created_at__gte=now - timedelta(days=1)).count(), '| oldest', sorted(mine.filter(supplier_stock_no__in=old).values_list('updated_at', flat=True))[:1])
+    print('KJ after a deletion of all stock:')
+    for x in Notification.objects.filter(created_at__gte=now - timedelta(days=30), notification_type='SUPPLIER_BULK_DELETE', supplier__isnull=False).order_by('supplier_id', 'message', '-pk'):
+        key = (x.supplier_id, x.message)
+        if key == globals().get('_k'): continue
+        globals()['_k'] = key
+        kind = 'LGD' if 'Lab' in x.title else 'ND'
+        logs = BulkUploadLog.objects.filter(supplier_id=x.supplier_id, created_at__gt=x.created_at)
+        first = logs.filter(status__in=('SUCCESS', 'PARTIAL_SUCCESS')).order_by('pk').first()
+        mails = EmailLog.objects.filter(created_at__gt=x.created_at, email_type__in=('STOCK_SYNC_SUCCESS', 'STOCK_SYNC_ERROR'), recipient_email__iexact=x.supplier.userprofile.user.email)
+        print('KJ  ', x.supplier.company_name, kind, f'deleted {x.created_at:%d %b %H:%M}', '| runs after', logs.count(), '| first good run', first and f'{first.created_at:%d %b %H:%M}', '| stones on sale now', models[kind].objects.filter(supplier_id=x.supplier_id, availability='YES').count(), '| mails after', mails.count(), '| updates on', len(plans.get((x.supplier_id, kind), [])), sorted({y.created_at.strftime('%d %b') for y in ScheduledUpload.objects.filter(supplier_id=x.supplier_id, is_active=True, diamond_type=kind)}))
     f = SupplierZeroStockFollowup.objects
     print('KJ reminder series:', f.count(), 'suppliers;', 'answered:', f.exclude(supplier_response='').exclude(supplier_response=None).count(), '; longest rounds:', list(f.order_by('-cycle_count').values_list('cycle_count', flat=True)[:12]))
     for x in f.select_related('supplier').order_by('-cycle_count')[:15]:
