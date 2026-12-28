@@ -50,13 +50,22 @@ def run():
     owner = {}
     for sid, mail in Supplier.objects.exclude(userprofile__user__email='').values_list('pk', 'userprofile__user__email'):
         owner.setdefault((mail or '').lower(), []).append(sid)
-    for t in ('SUPPLIER_ZERO_STOCK_FOLLOWUP', 'STOCK_SYNC_ERROR'):
-        for r in EmailLog.objects.filter(created_at__gte=since, email_type=t, status='SENT').values('recipient_email').annotate(n=Count('pk'), last=Max('created_at')).order_by('-n')[:25]:
+    for t in ('SUPPLIER_ZERO_STOCK_FOLLOWUP', 'STOCK_SYNC_ERROR', 'STOCK_SYNC_SUCCESS'):
+        for r in EmailLog.objects.filter(created_at__gte=since, email_type=t).values('recipient_email').annotate(n=Count('pk'), last=Max('created_at')).order_by('-n')[:25]:
             for sid in owner.get((r['recipient_email'] or '').lower(), [None]):
                 have = {k: m.objects.filter(supplier_id=sid).count() for k, m in models.items()} if sid else {}
                 on = {k: len(v) for (x, k), v in plans.items() if x == sid}
                 bad = BulkUploadLog.objects.filter(supplier_id=sid, status='ERROR').order_by('-pk').values_list('errors', flat=True).first() if sid else ''
                 print(f"KJ   {t}: {r['n']} mails | {names.get(sid)} | last {r['last']:%d %b %H:%M} | stones in the account {have} | updates on {on} | newest problem: {str(bad)[-170:]}")
+    print('KJ all mails of the last 14 days by kind (sent / failed):')
+    for r in EmailLog.objects.filter(created_at__gte=since).values('email_type').annotate(s=Count('pk', filter=Q(status='SENT')), f=Count('pk', filter=Q(status='FAILED'))).order_by('-s')[:14]:
+        print(f"KJ   {r['email_type']}: {r['s']} / {r['f']}")
+    why = collections.Counter((e or '')[:110] for e in EmailLog.objects.filter(created_at__gte=since, status='FAILED').values_list('error_message', flat=True))
+    for text, k in why.most_common(5): print('KJ   why failed:', k, 'x', text)
+    from apps.mails_notifications.models import Notification
+    print('KJ suppliers who deleted stock in the last 90 days:')
+    for x in Notification.objects.filter(created_at__gte=now - timedelta(days=90), is_admin_notification=True, message__icontains='delet').filter(Q(title__icontains='bulk') | Q(message__icontains='diamonds')).order_by('-pk')[:40]:
+        print('KJ  ', f'{x.created_at:%d %b %H:%M}', x.title[:70], '|', x.message[:170].replace(chr(10), ' '))
     f = SupplierZeroStockFollowup.objects
     print('KJ reminder series:', f.count(), 'suppliers;', 'answered:', f.exclude(supplier_response='').exclude(supplier_response=None).count(), '; longest rounds:', list(f.order_by('-cycle_count').values_list('cycle_count', flat=True)[:12]))
     for x in f.select_related('supplier').order_by('-cycle_count')[:15]:
