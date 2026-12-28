@@ -2,12 +2,13 @@
 # Release to the LIVE folder. Two separate steps, each started by hand after the owner's approval:
 #   release_live.sh LIVE_DIR EXPECTED_LIVE_COMMIT prepare SITE   backups + practice on a copy; live unchanged
 #   release_live.sh LIVE_DIR EXPECTED_LIVE_COMMIT release SITE   the release itself
-# Always releases exactly the commit that runs on the development server ("development first").
+# Releases exactly the commit that runs on the development server ("development first"), or, with a fifth
+# value BRANCH (hotfix/...), only that prepared branch: it must be built on the version live runs now.
 # Safety: stops when the live folder is not at the expected commit or has other local edits; needs a
 # finished "prepare" for the same commit; server settings stay; signed-in customers stay signed in;
 # database updates only add to the database, and the old code can go on with the updated database.
 set -Eeuo pipefail
-LIVE="${1:?LIVE_DIR}"; EXPECT="${2:?EXPECTED_LIVE_COMMIT}"; MODE="${3:?prepare|release}"; SITE="${4:-}"
+LIVE="${1:?LIVE_DIR}"; EXPECT="${2:?EXPECTED_LIVE_COMMIT}"; MODE="${3:?prepare|release}"; SITE="${4:-}"; BRANCH="${5:-}"
 case "$MODE" in prepare|release) ;; *) echo "STOP: unknown step"; exit 1;; esac
 
 # go on when the connection drops: the work runs in its own session, this shell only waits for it
@@ -39,14 +40,26 @@ for p in json.load(sys.stdin):
 DEV=$(apps dev); WEB=$(apps web); JOBS=$(apps jobs)
 [ -n "$DEV" ] && [ "$(realpath "$DEV")" != "$(realpath "$LIVE")" ] || fail "development folder not found or the same as live"
 [ "$(wc -w <<<"$WEB")" = 1 ] || fail "expected one web app in the live folder"
-NEXT=$(git -C "$DEV" rev-parse HEAD); PREV=$(git rev-parse HEAD)
+PREV=$(git rev-parse HEAD)
 [ "${PREV:0:8}" = "${EXPECT:0:8}" ] || fail "live runs ${PREV:0:8}, not the expected ${EXPECT:0:8}; look first"
-G fetch -q origin dev || fail "cannot fetch"
-git merge-base --is-ancestor "$NEXT" FETCH_HEAD || fail "the development server runs code that is not in the dev branch"
+G fetch -q origin "${BRANCH:-dev}" || fail "cannot fetch"
+if [ -n "$BRANCH" ]; then
+  NEXT=$(git rev-parse FETCH_HEAD)
+  git merge-base --is-ancestor "$PREV" "$NEXT" || fail "this branch is not built on the version live runs now"
+  git diff --quiet "$PREV" "$NEXT" -- .env .env.example gunicorn-cfg.py requirements.txt media || fail "this branch changes server settings, programs or uploads; use a full release"
+else
+  NEXT=$(git -C "$DEV" rev-parse HEAD)
+  git merge-base --is-ancestor "$NEXT" FETCH_HEAD || fail "the development server runs code that is not in the dev branch"
+fi
 [ "$PREV" != "$NEXT" ] || fail "live already runs ${NEXT:0:8}"
 EDITS=$(G diff --name-only HEAD | grep -v __pycache__ | grep -vxE '\.env(\.example)?|staticfiles/.*' || true)
 [ -z "$EDITS" ] || { echo "$EDITS" | head; fail "the live folder has other edited files; nothing changed"; }
 [ -s .env ] || fail "server settings file missing"
+if [ -n "$BRANCH" ]; then
+  # a file of the branch that already lies here without being part of the running version would stop the switch
+  LOOSE=$(git diff --name-only --diff-filter=A "$PREV" "$NEXT" | while read -r f; do [ -e "$f" ] && echo "$f"; done || true)
+  [ -z "$LOOSE" ] || { echo "$LOOSE" | head; fail "some new files of the branch already exist in the live folder; nothing changed"; }
+fi
 val() { grep -E "^\s*$1\s*=" gunicorn-cfg.py | head -1 | sed -E 's/^[^=]*=\s*//; s/\s*#.*$//'; }
 PORT=$(val bind | grep -oE '[0-9]+' | tail -1)
 [ -n "$SITE" ] || SITE=$(grep -RlE "[:/]${PORT}([^0-9]|$)" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | xargs -r grep -hE '^\s*server_name' | sed -E 's/^\s*server_name//; s/;//' | tr ' ' '\n' | grep -E '^[a-z].*\.' | sort -u | head -1 || true)
@@ -59,7 +72,7 @@ log "live ${PREV:0:8} -> ${NEXT:0:8} | site answers on port $PORT | web: $WEB | 
 T=$(mktemp -d /tmp/kj-live-XXXX); COPY=""
 cleanup() { cd "$LIVE"; G worktree remove --force "$T" 2>/dev/null || true; rm -rf "$T"; G worktree prune || true; if [ -n "$COPY" ]; then sql "" -e "drop database if exists \`$COPY\`" && log "practice copy of the database removed"; fi; }
 trap cleanup EXIT
-G worktree add -q --detach "$T" "$NEXT"; ln -s "$LIVE/.env" "$T/.env"
+G worktree add -q --detach "$T" "$NEXT"; ln -sfn "$LIVE/.env" "$T/.env"
 
 # database access: the site's own account (values stay in this shell)
 eval "$("$PY" manage.py shell -c "
@@ -142,8 +155,9 @@ if [ "$MODE" = prepare ]; then
   fewer "$T/.c0" "$T/.c1" 0 || fail "rows are missing after the updates"
   log "practice: nothing lost, $(wc -l < "$T/.c0") tables and $(awk '{n+=$2} END{print n}' "$T/.c0") rows compared"
   log "practice: opening the pages of the new version with the copied data"
-  R=$(cd "$T" && DATABASE_NAME="$COPY" CACHE_KEY_PREFIX=kj-practice REDIS_CACHE_DB=3 KJ_RUN_TASKS_IN_PROCESS=True EMAIL_BACKEND=django.core.mail.backends.dummy.EmailBackend \
-     WHATSAPP_API_URL=http://127.0.0.1:9/ HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 FTP_ROOT_DIR="$T/ftp" WANT="$COPY" timeout 2400 nice -n 19 "$PY" manage.py shell 2>/dev/null <<'PY'
+  open_pages() { # FOLDER [LIST OF "who address"] : opens the pages of that folder's version with the copied data
+  (cd "$1" && ONLY="${2:-}" DATABASE_NAME="$COPY" CACHE_KEY_PREFIX=kj-practice REDIS_CACHE_DB=3 KJ_RUN_TASKS_IN_PROCESS=True EMAIL_BACKEND=django.core.mail.backends.dummy.EmailBackend \
+     WHATSAPP_API_URL=http://127.0.0.1:9/ HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 FTP_ROOT_DIR="$T/ftp" WANT="$COPY" timeout 2400 nice -n 19 "$PY" manage.py shell 2>/dev/null) <<'PY'
 import logging, os, re, time, traceback
 logging.disable(logging.CRITICAL)
 from django.conf import settings as s
@@ -154,6 +168,8 @@ from django.test import Client
 from django.urls import URLPattern, URLResolver, get_resolver
 k = connection.cursor(); k.execute('select database()'); assert k.fetchone()[0] == os.environ['WANT']
 assert 'dummy' in s.EMAIL_BACKEND and s.CACHES['default'].get('KEY_PREFIX') != 'kahaan'
+# this copy has no collected css and pictures; the release itself makes and checks them
+s.STORAGES = {**s.STORAGES, 'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}}
 SKIP = re.compile(r'delete|remove|logout|approve|reject|toggle|switch|activate|clear|reset|send|purge|cancel|revoke|mark|bulk|sync|run|trigger|generate|export|download|block|convert|accept|decline|close|reopen|archive|restore|test|otp|refresh|import|fetch-rate|impersonat', re.I)
 def walk(res, prefix=''):
     for p in res.url_patterns:
@@ -165,6 +181,7 @@ who = [('visitor', None), ('admin', U.filter(is_superuser=True).first() or U.fil
        ('supplier', U.filter(userprofile__supplier__isnull=False).order_by('-userprofile__supplier__id').first()),
        ('dealer', U.filter(userprofile__dealer__isnull=False, userprofile__supplier__isnull=True).first()),
        ('customer', U.filter(is_staff=False, userprofile__dealer__isnull=True, userprofile__supplier__isnull=True, groups__isnull=True).first())]
+only = {tuple(l.split()) for l in os.environ['ONLY'].splitlines() if l.strip()}
 bad = 0
 for role, user in who:
     if role != 'visitor' and user is None: print('  ', role, 'no such account'); continue
@@ -172,6 +189,7 @@ for role, user in who:
     if user: c.force_login(user)
     n, slow = {}, []
     for u in urls:
+        if only and (role, u) not in only: continue
         t = time.time()
         try: code = c.get(u, secure=True).status_code
         except Exception as e:
@@ -182,10 +200,19 @@ for role, user in who:
     print('  ', role, len(urls), 'pages |', ' '.join(f'{a}xx={b}' for a, b in sorted(n.items())), '| slow:', ', '.join(slow[:6]) or 'none')
 print('PAGES_BAD', bad)
 PY
-) || true
+  }
+  failed() { awk '$1=="ERROR"{print $2,$3}' <<<"$1" | sort -u; }
+  R=$(open_pages "$T") || true
   grep -v PAGES_BAD <<<"$R" || true
-  grep -q "^PAGES_BAD 0$" <<<"$R" && log "practice: every page opened" || log "ATTENTION: some pages failed with the copied data; look before the release"
-  grep -q "^PAGES_BAD 0$" <<<"$R" && echo "$NEXT $TS $PLAN" > "$BK/live-prepared"
+  NEWBAD=$(failed "$R")
+  if grep -q '^PAGES_BAD' <<<"$R" && [ -n "$NEWBAD" ]; then   # a page that fails in the version of today too is no reason to stop
+    OLD=$(open_pages "$LIVE" "$NEWBAD") || true
+    KNOWN=$(comm -12 <(echo "$NEWBAD") <(failed "$OLD")); NEWBAD=$(comm -23 <(echo "$NEWBAD") <(failed "$OLD"))
+    [ -z "$KNOWN" ] || { log "these pages fail on live today as well:"; sed 's/^/    /' <<<"$KNOWN"; }
+  fi
+  if grep -q '^PAGES_BAD' <<<"$R" && [ -z "$NEWBAD" ]; then
+    log "practice: no page fails that works today"; echo "$NEXT $TS $PLAN" > "$BK/live-prepared"
+  else log "ATTENTION: some pages failed with the copied data; look before the release"; sed 's/^/    /' <<<"$NEWBAD"; fi
   log "PREPARE DONE: live site unchanged and running ${PREV:0:8}"; exit 0
 fi
 
@@ -213,7 +240,7 @@ rollback() {
   trap - ERR; set +e; cd "$LIVE"
   log "GOING BACK to ${PREV:0:8}"
   if [ "$SWITCHED" = yes ]; then
-    G reset -q --hard "$PREV"; tar -xzf "$C" -C "$LIVE" .env.example 2>/dev/null; cp -p "$BK/liveenv-$TS.bak" .env; rm -f gunicorn-local.py
+    G reset -q --hard "$PREV"; tar -xzf "$C" -C "$LIVE" .env.example 2>/dev/null; cp -p "$BK/liveenv-$TS.bak" .env; [ -n "$BRANCH" ] || rm -f gunicorn-local.py
     [ -f "$BK/livestaticmanifest-$TS.json" ] && cp -p "$BK/livestaticmanifest-$TS.json" staticfiles/staticfiles.json
     drop_page_cache; pm2 restart "$WEB" >/dev/null
   fi
@@ -245,9 +272,13 @@ log "updates took $((SECONDS-S0)) s"
 { echo "# settings of this server (kept outside git)"; for k in bind workers timeout graceful_timeout; do v=$(val "$k"); [ -n "$v" ] && echo "$k = $v"; done; } > "$T/.gl"
 SWITCHED=yes
 umask 022
-git ls-files --error-unmatch .env >/dev/null 2>&1 && G rm -q --cached .env     # the settings file leaves git but stays on disk
-cp "$T/.gl" gunicorn-local.py
-G reset -q --hard "$NEXT"
+if [ -n "$BRANCH" ]; then
+  G merge -q --ff-only "$NEXT"     # only the files of this branch change; settings, workers and address stay as they are
+else
+  git ls-files --error-unmatch .env >/dev/null 2>&1 && G rm -q --cached .env     # the settings file leaves git but stays on disk
+  cp "$T/.gl" gunicorn-local.py
+  G reset -q --hard "$NEXT"
+fi
 [ -s .env ] && [ "$(sums)" = "$ENV0" ] || { cp -p "$BK/liveenv-$TS.bak" .env; [ "$(sums)" = "$ENV0" ]; }
 log "code now at $(git rev-parse --short HEAD); server settings unchanged"
 
