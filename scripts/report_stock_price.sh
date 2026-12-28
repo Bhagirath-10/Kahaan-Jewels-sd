@@ -28,6 +28,13 @@ def run():
         print(f'KJ == {names.get(log.supplier_id)} | {log.diamond_type} | left out {k}, because of the price rule {about}')
         for u in ScheduledUpload.objects.filter(supplier_id=log.supplier_id, diamond_type=log.diamond_type):
             print(f'KJ    update set up {u.created_at:%d %b %Y}, changed {u.updated_at:%d %b %Y} | columns:', {a: b for a, b in (u.field_mapping or {}).items() if word.search(a) or word.search(str(b))})
+        right = other = 0
+        for raw, why in rows.values_list('raw_data', 'error_details'):
+            try: fits = abs(float(raw['NET RATE']) * float(raw['WEIGHT']) - float(raw['TOTAL PRICE'])) <= max(0.01 * float(raw['TOTAL PRICE']), 0.05)
+            except (KeyError, TypeError, ValueError): fits = False
+            rest = [i for i in (why or []) if 'does not match PRICE' not in str(i) and 'Price is missing' not in str(i)]
+            right += fits and not rest; other += bool(rest)
+        print(f'KJ    with NET RATE as the price per carat {right} of these rows are right; {other} rows also have another problem')
         for r in rows.order_by('row_number')[:4]:
             print('KJ    left out:', {a: b for a, b in (r.raw_data or {}).items() if word.search(str(a))}, '|', [i.get('message') for i in (r.error_details or [])][:3])
         for d in model.objects.filter(supplier_id=log.supplier_id).order_by('-updated_at')[:6]:
