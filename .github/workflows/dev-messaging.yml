@@ -18,7 +18,7 @@ on:
 permissions:
   contents: read
 
-concurrency: { group: dev-messaging, cancel-in-progress: false }
+concurrency: { group: dev-messaging-b, cancel-in-progress: false }
 
 jobs:
   run:
