@@ -54,6 +54,17 @@ for u in _running_links().select_related('supplier'):
     for l in logs.order_by('-created_at')[:9]:
         print(f"      #{l.pk} {t(l.created_at)} {l.status} added {l.stock_added} removed {l.stock_removed} | {words(l.errors)[:150]}")
 print('   total', total)
+begin = lim.old_stock_started + timedelta(days=lim.start_days)
+print('## second part of the rule, from', t(begin), '| unconfirmed for', lim.ask_days, 'days: on request |', lim.hide_days, 'days: off sale')
+for kind in ('ND', 'LGD'):
+    on = model_of(kind).objects.filter(ON_SALE)
+    gone, ask = on.filter(confirmed_at__lt=begin - timedelta(days=lim.hide_days)), on.filter(confirmed_at__lt=begin - timedelta(days=lim.ask_days))
+    print(f"   {kind}: on sale {on.count()} | off sale then without a confirmation {gone.count()} of {gone.values('supplier_id').distinct().count()} suppliers | on request or off sale {ask.count()} | confirmed since the start of the rule {on.filter(confirmed_at__gte=lim.old_stock_started).count()}")
+    print('     by source', dict(Counter(gone.values_list('upload_source', flat=True))), '| most', Counter(gone.values_list('supplier__company_name', flat=True)).most_common(12))
+print('## the updates whose imports were stopped, all runs of the last 3 days')
+for pk in (336, 383, 361, 355, 85, 87, 95, 315, 370, 382):
+    u = ScheduledUpload.objects.select_related('supplier').filter(pk=pk).first()
+    if u: print('  ', pk, u.supplier.company_name, u.diamond_type, 'on' if u.is_active else 'off', dict(Counter(BulkUploadLog.objects.filter(schedule=u, created_at__gte=now - timedelta(days=3)).values_list('status', flat=True))), '| last good', t(BulkUploadLog.objects.filter(schedule=u, status__in=('SUCCESS', 'PARTIAL_SUCCESS')).aggregate(m=Max('created_at'))['m']), '| last error', next((words(l.errors)[:140] for l in BulkUploadLog.objects.filter(schedule=u, status='ERROR').order_by('-id')[:1]), None))
 print('## imports that never finished, per hour of the last 2 days (IST)')
 open_ = BulkUploadLog.objects.filter(status='IN_PROGRESS')
 print('  ', dict(sorted(Counter(timezone.localtime(d).strftime('%d %Hh') for d in open_.filter(created_at__gte=now - timedelta(days=2)).values_list('created_at', flat=True)).items())))
