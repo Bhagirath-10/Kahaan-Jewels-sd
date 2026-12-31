@@ -34,6 +34,11 @@ def run():
         for d in (day, day + timedelta(days=1)):
             print(f"KJ expected on {d}: {', '.join(p.name_of(u) for u in p.without_report(d)) or 'nobody'}")
         print('KJ can open the page:', ', '.join(p.name_of(u) for u in staff if p.writes_reports(u)))
+        from django_apscheduler.models import DjangoJob, DjangoJobExecution
+        job = DjangoJob.objects.filter(pk='system_daily_report_reminders').first()
+        print('KJ reminder job:', f'registered, next run {timezone.localtime(job.next_run_time):%d %b %H:%M} IST' if job and job.next_run_time else 'NOT registered')
+        for run_ in DjangoJobExecution.objects.filter(job_id='system_daily_report_reminders').order_by('-id')[:4]:
+            print(f'KJ   run {timezone.localtime(run_.run_time):%d %b %H:%M} {run_.status} {str(run_.exception or "")[:120]}')
     except ImportError as e: print('KJ (older version without the end-of-day report)', e)
 run()
 PYEOF
