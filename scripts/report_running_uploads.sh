@@ -26,5 +26,17 @@ for l in logs.filter(status='IN_PROGRESS').order_by('-created_at')[:25]:
 print('## started in the last 3 hours, by quarter of an hour (UTC)')
 c = Counter((l.created_at.strftime('%H:') + '%02d' % (l.created_at.minute // 15 * 15), l.status) for l in logs.filter(created_at__gte=now - timedelta(hours=3)))
 for k, n in sorted(c.items()): print('  ', *k, n)
+print('## rule for stock that is not confirmed')
+from apps.bulkupload.models import InventorySettings
+from apps.bulkupload.stock_age import HIDDEN, model_of
+from django_apscheduler.models import DjangoJob, DjangoJobExecution
+row = InventorySettings.objects.filter(pk=1).values('old_stock_rules', 'old_stock_started', 'link_days', 'ask_days', 'hide_days', 'start_days').first()
+print('  ', {k: str(v) for k, v in (row or {}).items()})
+for name in ('system_hide_old_stock', 'system_daily_report_reminders'):
+    job = DjangoJob.objects.filter(pk=name).first()
+    print('  ', name, 'next', job and job.next_run_time, '| last', [(r.run_time.strftime('%d %b %H:%M:%S.%f'), r.status) for r in DjangoJobExecution.objects.filter(job_id=name).order_by('-id')[:3]])
+for kind in ('ND', 'LGD'):
+    c = Counter(model_of(kind).objects.filter(HIDDEN).values_list('supplier__company_name', flat=True))
+    print('  ', kind, 'hidden now', sum(c.values()), c.most_common(12))
 PYEOF
 echo "RUNNING UPLOADS DONE"
