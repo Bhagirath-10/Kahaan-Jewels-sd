@@ -40,6 +40,20 @@ for kind in ('ND', 'LGD'):
             print(f"    update {u.pk} {u.diamond_type} {u.upload_source} {u.frequency} {u.action}")
             for l in BulkUploadLog.objects.filter(schedule=u).order_by('-created_at')[:5]:
                 print(f"      {t(l.created_at)} {l.status} added {l.stock_added} removed {l.stock_removed} | {words(l.errors)}")
+from apps.bulkupload.stock_age import _link_days, _running_links, stones_of_link
+from apps.bulkupload.models import InventorySettings
+lim = InventorySettings.get_solo(); total = 0
+print('## stones that the 3-day rule would take off sale at its next run')
+for u in _running_links().select_related('supplier'):
+    old = stones_of_link(u).filter(ON_SALE, confirmed_at__lt=now - timedelta(days=_link_days(u, lim)))
+    n = old.count()
+    if not n: continue
+    total += n
+    logs = BulkUploadLog.objects.filter(schedule=u)
+    print(f"- {u.supplier.company_name} | update {u.pk} {u.diamond_type} {u.upload_source} {u.frequency} {u.action} | {n} stones, last confirmed {t(old.aggregate(m=Max('confirmed_at'))['m'])} | runs of the last 3 days {dict(Counter(logs.filter(created_at__gte=now - timedelta(days=3)).values_list('status', flat=True)))} | empty since {t(u.empty_since)}")
+    for l in logs.order_by('-created_at')[:9]:
+        print(f"      #{l.pk} {t(l.created_at)} {l.status} added {l.stock_added} removed {l.stock_removed} | {words(l.errors)[:150]}")
+print('   total', total)
 print('## imports that never finished, per hour of the last 2 days (IST)')
 open_ = BulkUploadLog.objects.filter(status='IN_PROGRESS')
 print('  ', dict(sorted(Counter(timezone.localtime(d).strftime('%d %Hh') for d in open_.filter(created_at__gte=now - timedelta(days=2)).values_list('created_at', flat=True)).items())))
@@ -53,6 +67,7 @@ for p in json.load(sys.stdin):
     e=p['pm2_env']; print('  ', p['name'], e.get('status'), '| restarts', e.get('restart_time'), '| unstable', e.get('unstable_restarts'), '| up since', time.strftime('%d %b %H:%M', time.localtime((e.get('pm_uptime') or 0)/1000)), '| memory limit', e.get('max_memory_restart'), '| cron', e.get('cron_restart'), '| memory now', round(p['monit']['memory']/1048576), 'MB')"
 echo "## why the timed program was restarted (last lines of the process manager)"
 L="$HOME/.pm2/pm2.log"; [ -r "$L" ] && grep -iE "scheduler" "$L" | grep -v "production" | tail -40 | cut -c1-220
+echo "## restarts because of the memory limit"; [ -r "$L" ] && grep -E "max-memory-restart|exceeds" "$L" | tail -14 | cut -c1-230; [ -r "$L" ] && echo "   per day:" $(grep -E "exceeds --max-memory" "$L" | cut -c1-10 | sort | uniq -c | tail -12 | awk '{print $2"="$1}')
 echo "## stopped by the system for lack of memory"; { journalctl -k --since "-3 days" 2>/dev/null || dmesg -T 2>/dev/null; } | grep -iE "out of memory|oom-kill|killed process" | tail -8 | cut -c1-200
 free -m | head -3; date
 echo "HIDDEN STOCK DONE"
