@@ -196,6 +196,7 @@ U = get_user_model().objects.filter(is_active=True)
 who = [('visitor', None), ('admin', U.filter(is_superuser=True).first() or U.filter(groups__name='superadmin').first()),
        ('supplier', U.filter(userprofile__supplier__isnull=False).order_by('-userprofile__supplier__id').first()),
        ('dealer', U.filter(userprofile__dealer__isnull=False, userprofile__supplier__isnull=True).first()),
+       ('staff', U.filter(staff_profile__is_active=True, is_superuser=False).exclude(groups__name='superadmin').order_by('staff_profile__pk').first()),
        ('customer', U.filter(is_staff=False, userprofile__dealer__isnull=True, userprofile__supplier__isnull=True, groups__isnull=True).first())]
 only = {tuple(l.split()) for l in os.environ['ONLY'].splitlines() if l.strip()}
 bad = 0
@@ -282,7 +283,7 @@ if [ "$MODE" = database ]; then
   trap 'log "STOP: command failed at line $LINENO"' ERR
   else log "the database is up to date already; only the page check runs"; fi
   CHECK_DB="$KJ_DN"; READ_ONLY=1
-  CHECK_PAGES='^/($|natural-diamonds|labgrown-diamonds|lab-grown-diamonds|add-bulk|add-single|bulk-uploads|field-mapping|cart|wishlist|checkout|e-bid|availability|stock-performance|supplier-dashboard|dashboard/?$|dashboard/(availability|my-)|supplier/|kahaanadmin/(schedulers|stock-freshness|natural-diamonds|lab-?grown-diamonds|new-(natural|labgrown)|settings/inventory|mail-settings|email-(formats|logs)|e-bids|suppliers?/?$|manual-stock|dashboard|orders))'
+  CHECK_PAGES='^/($|natural-diamonds|labgrown-diamonds|lab-grown-diamonds|add-bulk|add-single|bulk-uploads|field-mapping|cart|wishlist|checkout|e-bid|availability|stock-performance|supplier-dashboard|dashboard/?$|dashboard/(availability|my-)|supplier/|kahaanadmin/(schedulers|stock-freshness|natural-diamonds|lab-?grown-diamonds|new-(natural|labgrown)|settings/inventory|mail-settings|email-(formats|logs)|e-bids|suppliers?/?$|manual-stock|dashboard|orders|staff|my-(daily-report|suppliers|leave)|settings/access|notifications)|(subadmin|superadmin)-dashboard|subadmin/|notifications)'
   log "opening the changed pages of the new version with the live data, read only"
   R=$(open_pages "$T") || true
   grep -v PAGES_BAD <<<"$R" || true
