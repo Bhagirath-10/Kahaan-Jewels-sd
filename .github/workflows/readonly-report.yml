@@ -93,7 +93,7 @@ jobs:
             dev-features21) bash scripts/run_remote.sh "report-dev-features21" scripts/dev_features7.sh mixed_stock stock_mails sync_mail uploads ;;
             dev-features22) bash scripts/run_remote.sh "report-dev-features22" scripts/dev_features7.sh old_stock_links old_stock_buyers ;;
             dev-features24) bash scripts/run_remote.sh "report-dev-features24" scripts/dev_features7.sh old_stock_buyers old_stock_price ;;
-            dev-features25) bash scripts/run_remote.sh "report-dev-features25" scripts/dev_features7.sh staff_day_report staff_suppliers ;;
+            dev-features25) bash scripts/run_remote.sh "report-dev-features25" scripts/dev_features7.sh staff_day_report staff_suppliers staff_stock_live ;;
             dev-features23) bash scripts/run_remote.sh "report-dev-features23" scripts/dev_features7.sh old_stock_panels old_stock_price locked_placeholders ;;
             dev-private-files) bash scripts/run_remote.sh "report-dev-private-files" scripts/dev_private_files.sh dev ;;
             dev-speed) bash scripts/run_remote.sh "report-dev-speed" scripts/dev_speed.sh dev ;;
