@@ -231,7 +231,7 @@ open_uploads() { "$PY" manage.py shell -c "
 from datetime import timedelta
 from django.apps import apps
 from django.utils import timezone
-print('=%d' % apps.get_model('bulkupload','BulkUploadLog').objects.filter(status='IN_PROGRESS', created_at__gt=timezone.now()-timedelta(minutes=90)).count())" 2>/dev/null | grep '^=' | tr -d =; }
+print('=%d' % apps.get_model('bulkupload','BulkUploadLog').objects.filter(status='IN_PROGRESS', created_at__gt=timezone.now()-timedelta(minutes=30)).count())" 2>/dev/null | grep '^=' | tr -d =; }
 start_jobs() { local a; for a in $JOBS; do pm2 restart "$a" >/dev/null || true; done; }
 wait_uploads() { local i; for i in $(seq 1 "${UPLOAD_WAIT:-40}"); do [ "$(open_uploads)" = 0 ] && break; [ "$i" = 1 ] && log "waiting for running stock uploads"; sleep 15; done; return 0; }
 FREE=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc 0-9); [ "$FREE" -gt "${MIN_FREE_GB:-30}" ] || fail "not enough free room for the backups"
