@@ -17,7 +17,7 @@ on:
       report:
         description: "Which report"
         type: choice
-        options: [sync-errors, saved-commands, server-state, release-preflight, dev-errors, shared-phones, dev-messaging, otp-results, mail-volume, dev-pages, dev-features, dev-features2, dev-features3, dev-features4, dev-features5, dev-features6, dev-features7, dev-features8, dev-private-files, dev-speed, dev-job, dev-unused-files, dev-features9, dev-features10, dev-features11, dev-features12, dev-features13, dev-features14, dev-features15, dev-features16, dev-features17, dev-features18, dev-features19, dev-features20, dev-features21, dev-features22, dev-features23, dev-features24, dev-features25, offline-sales, certificate-numbers, update-overlap, ftp-files, live-errors, home-choice, live-preflight, time-names, stock-freshness, stock-gap, stock-price]
+        options: [sync-errors, saved-commands, server-state, release-preflight, dev-errors, shared-phones, dev-messaging, otp-results, mail-volume, dev-pages, dev-features, dev-features2, dev-features3, dev-features4, dev-features5, dev-features6, dev-features7, dev-features8, dev-private-files, dev-speed, dev-job, dev-unused-files, dev-features9, dev-features10, dev-features11, dev-features12, dev-features13, dev-features14, dev-features15, dev-features16, dev-features17, dev-features18, dev-features19, dev-features20, dev-features21, dev-features22, dev-features23, dev-features24, dev-features25, offline-sales, certificate-numbers, update-overlap, ftp-files, live-errors, home-choice, live-preflight, time-names, stock-freshness, stock-gap, stock-price, staff-accounts]
         default: sync-errors
       days:
         description: "How many days back (stock-gap: how many stones)"
@@ -50,6 +50,7 @@ jobs:
           case "${{ inputs.report }}" in
             sync-errors) bash scripts/run_remote.sh "report-sync-errors-${{ inputs.server }}" scripts/report_sync_errors.sh "$APP_DIR" "$DAYS" ;;
             server-state) bash scripts/run_remote.sh "report-server-state-${{ inputs.server }}" scripts/report_server_state.sh "$APP_DIR" ;;
+            staff-accounts) bash scripts/run_remote.sh "report-staff-accounts" scripts/report_staff_accounts.sh "$APP_DIR" ;;
             live-preflight) bash scripts/run_remote.sh "report-live-preflight" scripts/report_live_preflight.sh "$APP_DIR" ;;
             dev-errors) bash scripts/run_remote.sh "report-dev-errors" scripts/report_dev_errors.sh "$APP_DIR" ;;
             shared-phones) bash scripts/run_remote.sh "report-shared-phones-${{ inputs.server }}" scripts/report_shared_phones.sh "$APP_DIR" ;;
