@@ -26,5 +26,20 @@ def run():
             print(f"KJ   {word}: {u.first_name or 'no first name'} | staff profile {'yes' if u.pk in profiles else 'no'} | last sign-in {'never' if last is None else str(last) + ' days ago'}")
     sent = StaffDailyReport.objects.all()
     print(f"KJ daily reports so far {sent.count()}, in the last 30 days {sent.filter(report_date__gte=day - timedelta(days=30)).count()}")
+    try:   # the version with the end-of-day report
+        from apps.access.daily_reports import people as p
+        from apps.access.models import AccessSettings
+        at = AccessSettings.get_solo()
+        print(f"KJ settings: reminder {'on' if at.staff_report_reminder else 'off'} at {at.staff_report_reminder_at}, reports expected from {at.staff_reports_since}")
+        for d in (day, day + timedelta(days=1)):
+            print(f"KJ expected on {d}: {', '.join(p.name_of(u) for u in p.without_report(d)) or 'nobody'}")
+        print('KJ can open the page:', ', '.join(p.name_of(u) for u in staff if p.writes_reports(u)))
+    except ImportError as e: print('KJ (older version without the end-of-day report)', e)
 run()
 PYEOF
+for l in $(pm2 jlist 2>/dev/null | python3 -c "
+import json,sys
+for q in json.load(sys.stdin):
+    if 'scheduler' in q['name']:
+        print(q['pm2_env'].get('pm_out_log_path','')); print(q['pm2_env'].get('pm_err_log_path',''))"); do
+  [ -f "$l" ] && tail -n 4000 "$l" | grep -iE "daily report|daily_report" | tail -5 | cut -c1-200; done || true
