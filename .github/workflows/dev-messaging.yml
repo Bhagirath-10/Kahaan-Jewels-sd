@@ -9,7 +9,7 @@ on:
       action:
         description: "What to do"
         type: choice
-        options: [contacts-check, contacts-apply, messaging-look, messaging-on, signup-key, signup-look, signup-run, signup-clear, wa-key, wa-url, blog-pictures, test-files, crm-job, account-look, account-password]
+        options: [contacts-check, contacts-apply, messaging-look, messaging-on, signup-key, signup-look, signup-run, signup-clear, wa-key, wa-url, blog-pictures, test-files, crm-job, account-look, account-password, reports-look, reports-clear]
         default: contacts-check
       blob:
         description: "Encrypted contact for the sign-up test (never plain text)"
@@ -43,6 +43,9 @@ jobs:
             contacts-*) for t in 1 2 3 4; do scp -q scripts/dev_dummy_contacts.py server:kj-ops/bin/ 2>/dev/null && break; sleep $((t*15)); done
               bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_dummy_contacts.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" ;;
             messaging-*) bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_messaging_switch.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" ;;
+            reports-*) case "$BLOB" in *[!0-9-]*) echo "::error::Invalid numbers."; exit 1;; esac
+              for t in 1 2 3 4; do scp -q scripts/dev_staff_reports.py server:kj-ops/bin/ 2>/dev/null && break; sleep $((t*15)); done
+              bash scripts/run_remote.sh "dev-${{ inputs.action }}" scripts/dev_staff_reports.sh "$(echo '${{ inputs.action }}' | cut -d- -f2)" "$BLOB" ;;
             wa-url) bash scripts/run_remote.sh "dev-wa-url" scripts/dev_wa_url.sh ;;
             test-files) bash scripts/run_remote.sh "dev-test-files" scripts/dev_remove_test_files.sh 2962985db4955dee9dab1a442c0d4954480902d53c454899233aa74183bd9c5f ;;
             crm-job) bash scripts/run_remote.sh "dev-crm-job" scripts/dev_crm_job.sh ;;
