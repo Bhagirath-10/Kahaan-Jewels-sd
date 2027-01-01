@@ -39,6 +39,11 @@ def run():
         print('KJ reminder job:', f'registered, next run {timezone.localtime(job.next_run_time):%d %b %H:%M} IST' if job and job.next_run_time else 'NOT registered')
         for run_ in DjangoJobExecution.objects.filter(job_id='system_daily_report_reminders').order_by('-id')[:4]:
             print(f'KJ   run {timezone.localtime(run_.run_time):%d %b %H:%M} {run_.status} {str(run_.exception or "")[:120]}')
+        from apps.mails_notifications.models import Notification
+        for n in Notification.objects.filter(notification_type__startswith='STAFF_REPORT', created_at__gte=timezone.now() - timedelta(hours=20)).select_related('user').order_by('id')[:30]:
+            print(f"KJ notice {timezone.localtime(n.created_at):%d %b %H:%M} {n.notification_type} to {n.user.first_name if n.user else 'the admins'} | read {getattr(n, 'is_read', '?')}")
+        for r in sent.filter(report_date__gte=day - timedelta(days=1)).select_related('staff_user'):
+            print(f"KJ report of {r.report_date} by {r.staff_user.first_name} sent {timezone.localtime(r.created_at):%d %b %H:%M}")
     except ImportError as e: print('KJ (older version without the end-of-day report)', e)
 run()
 PYEOF
